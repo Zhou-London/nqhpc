@@ -17,7 +17,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(nlib
     GIT_REPOSITORY https://github.com/Zhou-London/nlib.git
-    GIT_TAG v0.6.0
+    GIT_TAG v0.7.1
     GIT_SHALLOW ON
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared/nlib
 )
@@ -29,7 +29,7 @@ FetchContent_Declare(nqcppsdk
 )
 FetchContent_Declare(cli11
     GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
-    GIT_TAG v2.5.0
+    GIT_TAG v2.7.2
     GIT_SHALLOW ON
 )
 FetchContent_MakeAvailable(nlib nqcppsdk cli11)

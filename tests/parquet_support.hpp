@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include <arrow/api.h>
@@ -19,7 +20,18 @@ struct ParquetFile {
 inline ParquetFile ReadParquet(const std::filesystem::path& path) {
     auto file = arrow::io::ReadableFile::Open(path.string()).ValueOrDie();
     auto reader = parquet::arrow::OpenFile(file, arrow::default_memory_pool()).ValueOrDie();
-    return {reader->ReadTable().ValueOrDie(), reader->parquet_reader()->metadata()->num_row_groups()};
+    auto read_table = [](auto& r) {
+        if constexpr (requires { r.ReadTable(); }) {
+            return r.ReadTable().ValueOrDie();
+        } else {
+            std::shared_ptr<arrow::Table> table;
+            if (const auto status = r.ReadTable(&table); !status.ok()) {
+                throw std::runtime_error(status.ToString());
+            }
+            return table;
+        }
+    };
+    return {read_table(*reader), reader->parquet_reader()->metadata()->num_row_groups()};
 }
 
 template <class Scalar>
