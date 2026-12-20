@@ -10,16 +10,16 @@ PipelineTable<Record>::PipelineTable(const FeatureCatalog& catalog, Resolver res
                                      std::size_t instrument_slots, RowSink* sink)
     : catalog_(&catalog), resolver_(std::move(resolver)), options_(options), sink_(sink) {
     entries_.resize(instrument_slots);
-    for (std::size_t i = 0; i < entries_.size(); ++i) entries_[i].id = static_cast<std::uint32_t>(i);
+
+    crosses_.reserve(catalog.Crosses().size());
+    for (std::size_t i = 0; i < catalog.Crosses().size(); ++i) {
+        crosses_.emplace_back(catalog.Crosses()[i], catalog.CrossTable(i), sink, cross_epoch_);
+    }
 }
 
 template <class Record>
 typename PipelineTable<Record>::Entry& PipelineTable<Record>::Resolve(std::uint32_t instrument) {
-    if (instrument >= entries_.size()) {
-        const std::size_t old = entries_.size();
-        entries_.resize(std::max<std::size_t>(instrument + 1, old * 2));
-        for (std::size_t i = old; i < entries_.size(); ++i) entries_[i].id = static_cast<std::uint32_t>(i);
-    }
+    if (instrument >= entries_.size()) entries_.resize(std::max<std::size_t>(instrument + 1, entries_.size() * 2));
     Entry& entry = entries_[instrument];
     if (entry.pipeline) return entry;
 
@@ -30,27 +30,35 @@ typename PipelineTable<Record>::Entry& PipelineTable<Record>::Resolve(std::uint3
         spec = Instrument{instrument, "#" + std::to_string(instrument), 1, 1};
     }
     entry.pipeline = std::make_unique<Pipeline<Record>>(*catalog_, std::move(*spec), options_, sink_);
-    entry.live_index = static_cast<std::uint32_t>(live_.size());
-    live_.push_back(entry.pipeline.get());
+    entry.live_index = static_cast<std::uint32_t>(engines_.size());
+    engines_.push_back(&entry.pipeline->Engine());
+    live_ids_.push_back(instrument);
+    entry.pipeline->Engine().WatchCross(cross_epoch_);
+    for (CrossStage& c : crosses_) c.Attach(entry.live_index, engines_);
     return entry;
+}
+
+template <class Record>
+void PipelineTable<Record>::Warmup(const nq_ohlcv& bar) {
+    Resolve(bar.instrument).pipeline->Engine().OnWarmup(bar);
+    ++stats_.warmup_bars;
+}
+
+template <class Record>
+void PipelineTable<Record>::FinishWarmup() {
+    for (FeatureEngine* engine : engines_) engine->FinishWarmup();
 }
 
 template <class Record>
 void PipelineTable<Record>::Apply(const Record& record) {
     Entry& e = Resolve(record.instrument);
 
-    if (stats_.events == 0) stats_.first_ts = record.ts;
-    else if (record.ts < stats_.last_ts) ++stats_.ts_regressions;
-    stats_.last_ts = record.ts;
-    ++stats_.events;
+    stats_.Observe(record.ts);
+    e.stats.Observe(record.ts);
 
-    if (e.stats.events == 0) e.stats.first_ts = record.ts;
-    else if (record.ts < e.stats.last_ts) ++e.stats.ts_regressions;
-    e.stats.last_ts = record.ts;
-    ++e.stats.events;
-
+    for (CrossStage& c : crosses_) c.Advance(record.ts, engines_, live_ids_);
     timers_.AdvanceTo(record.ts, [&](std::uint32_t key) {
-        FeatureEngine& woken = live_[key]->Engine();
+        FeatureEngine& woken = *engines_[key];
         woken.Advance(record.ts);
         timers_.WakeBy(key, woken.Due());
     });
@@ -58,11 +66,13 @@ void PipelineTable<Record>::Apply(const Record& record) {
     engine.Advance(record.ts);
     e.pipeline->Apply(record);
     timers_.WakeBy(e.live_index, engine.Due());
+    for (CrossStage& c : crosses_) c.Touch(e.live_index);
 }
 
 template <class Record>
 void PipelineTable<Record>::Close() {
-    for (Pipeline<Record>* p : live_) p->Close();
+    for (CrossStage& c : crosses_) c.Close(engines_, live_ids_);
+    for (FeatureEngine* engine : engines_) engine->Close();
 }
 
 template <class Record>

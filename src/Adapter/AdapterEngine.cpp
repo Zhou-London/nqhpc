@@ -9,11 +9,28 @@ AdapterEngine<Record>::AdapterEngine(host::AdapterInstance adapter, std::size_t 
     : adapter_(std::move(adapter)), queue_(queue_capacity) {}
 
 template <class Record>
-AdapterEngine<Record>::~AdapterEngine() { Stop(); }
+void AdapterEngine<Record>::Warmup(const std::atomic<bool>& stop, const std::function<void(const nq_ohlcv&)>& on_bar) {
+    nq_ohlcv bar;
+
+    while (!stop.load(std::memory_order_relaxed)) {
+        const int rc = adapter_.Warmup(bar);
+        if (rc == NQ_NEXT_EVENT) {
+            Discover(bar.instrument);
+            on_bar(bar);
+            continue;
+        }
+        if (rc == NQ_NEXT_AGAIN) {
+            std::this_thread::yield();
+            continue;
+        }
+
+        if (rc != NQ_NEXT_END) End(rc);
+        return;
+    }
+}
 
 template <class Record>
 void AdapterEngine<Record>::Start() {
-    if (thread_.joinable()) return;
     thread_ = std::jthread([this](std::stop_token st) { Run(st); });
 }
 
@@ -36,13 +53,11 @@ template <class Record>
 void AdapterEngine<Record>::Discover(std::uint32_t id) {
     if (!seen_.insert(id).second) return;
     
-    std::optional<Instrument> found;
-    if (auto i = adapter_.Instrument(id)) {
-        found = Instrument{id, i->symbol ? i->symbol : "", i->tick_size, i->lot_size};
-    }
+    const auto found = adapter_.Instrument(id);
+    if (!found) return;
     
     std::lock_guard lock(mu_);
-    instruments_.emplace(id, std::move(found));
+    instruments_.emplace(id, Instrument{id, found->symbol ? found->symbol : "", found->tick_size, found->lot_size});
 }
 
 template <class Record>
@@ -59,7 +74,6 @@ bool AdapterEngine<Record>::Push(Record record, const std::stop_token& st) noexc
         std::this_thread::yield();
     }
     
-    pushed_.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -79,10 +93,15 @@ void AdapterEngine<Record>::Run(std::stop_token st) {
             continue;
         }
         
-        status_.store(rc == NQ_NEXT_END ? 0 : rc, std::memory_order_relaxed);
-        ended_.store(true, std::memory_order_release);
+        End(rc);
         return;
     }
+}
+
+template <class Record>
+void AdapterEngine<Record>::End(int rc) noexcept {
+    status_.store(rc == NQ_NEXT_END ? 0 : rc, std::memory_order_relaxed);
+    ended_.store(true, std::memory_order_release);
 }
 
 template class AdapterEngine<nq_mbo>;
