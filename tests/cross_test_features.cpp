@@ -4,7 +4,7 @@
 #include <nq/cross.hpp>
 #include <nq/cross_stats.hpp>
 
-namespace nq_example {
+namespace nqtest {
 
 struct RelativeMid : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
@@ -63,7 +63,7 @@ private:
     nq::RunningRank rank_;
 };
 
-}  // namespace nq_example
+}  // namespace nqtest
 
-NQ_PLUGIN(nq_example::RelativeMid)
-NQ_CROSS(nq_example::MidCross)
+NQ_PLUGIN(nqtest::RelativeMid)
+NQ_CROSS(nqtest::MidCross)

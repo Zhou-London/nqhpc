@@ -22,7 +22,7 @@ Sampler::Sampler(const SamplerTrigger& trigger, std::vector<std::string> names, 
       instrument_(instrument) {
     sources_.reserve(columns.size());
     for (const SamplerColumn& c : columns) {
-        if (c.kind == NQ_COLUMN_CUMULATIVE) deltas_.push_back(DeltaColumn{sources_.size()});
+        if (c.kind == NQ_COLUMN_DELTA) deltas_.push_back(DeltaColumn{sources_.size()});
         sources_.push_back(c.index);
     }
 }

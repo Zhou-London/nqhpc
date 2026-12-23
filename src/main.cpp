@@ -79,7 +79,7 @@ void AddPluginOptions(CLI::App* cmd, PluginOptions& opt) {
     cmd->add_option("--plugin", opt.plugins, "Plugin .so to load, in order; repeatable")->check(CLI::ExistingFile);
     cmd->add_option("--plugin-dir", opt.plugin_dir, "Directory whose *.so are loaded in filename order")->check(CLI::ExistingDirectory);
     cmd->add_option("--sampler", opt.samplers, "NAME=TRIGGER:EVERY, e.g. 1s=time:1s, fast=events:100, t=trades:1 (trades needs an MBO feed); repeatable");
-    cmd->add_option("--cross", opt.crosses, "NAME=PLUGIN:EVERY, e.g. x=example_cross_features:1s, runs that plugin's cross on a time grid; repeatable");
+    cmd->add_option("--cross", opt.crosses, "NAME=PLUGIN:EVERY, e.g. xs=ta_ohlcv:1h, runs that plugin's cross on a time grid; repeatable");
     cmd->add_flag("--fill-gaps", opt.fill_gaps, "Time samplers and crosses emit rows for every empty bar");
 }
 

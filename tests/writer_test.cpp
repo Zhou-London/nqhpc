@@ -48,22 +48,22 @@ static int TestParquetWriter(const nq::FeatureCatalog& catalog, const fs::path& 
     CHECK(bars.table->schema()->field(0)->name() == "instrument" && bars.table->schema()->field(1)->name() == "symbol");
     CHECK(bars.table->schema()->field(2)->name() == "ts");
     CHECK(bars.table->schema()->field(3)->name() == "date");
-    CHECK(bars.table->schema()->field(4)->name() == "example_features.spread");
+    CHECK(bars.table->schema()->field(4)->name() == "mbo_test_features.spread");
     CHECK(bars.table->schema()->field(2)->type()->ToString() == "int64");
     CHECK(bars.table->schema()->field(3)->type()->ToString() == "date32[day]");
     CHECK(ValueAt<arrow::UInt32Scalar>(*bars.table, "instrument", 0) == 1 && ValueAt<arrow::UInt32Scalar>(*bars.table, "instrument", 1) == 2);
     CHECK(StringAt(*bars.table, "symbol", 0) == "AAA" && StringAt(*bars.table, "symbol", 1) == "BBB");
     CHECK(ValueAt<arrow::Int64Scalar>(*bars.table, "ts", 2) == 3 * kSec && ValueAt<arrow::Date32Scalar>(*bars.table, "date", 2) == 0);
-    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "example_features.spread", 6), 6.2));
-    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "example_features.buy_vol", 3), 3.0));
+    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "mbo_test_features.spread", 6), 6.2));
+    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "mbo_test_features.buy_vol", 3), 3.0));
 
     const ParquetFile trades = ReadParquet(dir / "t.parquet");
     CHECK(trades.table->num_rows() == 2 && trades.table->num_columns() == 5 && trades.row_groups == 1);
-    CHECK(trades.table->schema()->field(4)->name() == "example_features.trades");
+    CHECK(trades.table->schema()->field(4)->name() == "mbo_test_features.trades");
     CHECK(StringAt(*trades.table, "symbol", 1) == "BBB");
     CHECK(ValueAt<arrow::Int64Scalar>(*trades.table, "ts", 0) == 86400 * kSec - 1 && ValueAt<arrow::Date32Scalar>(*trades.table, "date", 0) == 0);
     CHECK(ValueAt<arrow::Int64Scalar>(*trades.table, "ts", 1) == 86400 * kSec && ValueAt<arrow::Date32Scalar>(*trades.table, "date", 1) == 1);
-    CHECK(Near(ValueAt<arrow::DoubleScalar>(*trades.table, "example_features.trades", 1), 2.0));
+    CHECK(Near(ValueAt<arrow::DoubleScalar>(*trades.table, "mbo_test_features.trades", 1), 2.0));
 
     const ParquetFile inst = ReadParquet(dir / "instruments.parquet");
     CHECK(inst.table->num_rows() == 2 && inst.table->num_columns() == 4);
@@ -94,7 +94,7 @@ static int TestWriterEngine(const nq::FeatureCatalog& catalog, const fs::path& t
     }
     const ParquetFile bars = ReadParquet(dir / "1s.parquet");
     CHECK(bars.table->num_rows() == 1000 && bars.row_groups == 10);
-    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "example_features.buy_vol", 999), 999.0));
+    CHECK(Near(ValueAt<arrow::DoubleScalar>(*bars.table, "mbo_test_features.buy_vol", 999), 999.0));
     CHECK(StringAt(*bars.table, "symbol", 999) == "AAA");
     CHECK(ReadParquet(dir / "t.parquet").table->num_rows() == 100);
     CHECK(ReadParquet(dir / "instruments.parquet").table->num_rows() == 2);
@@ -120,9 +120,9 @@ int main() {
     fs::create_directories(tmp);
 
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH);
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH);
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
-    catalog.AddSampler(nq::SamplerSpec::Trades("t", 1).Columns({"example_features.trades"}));
+    catalog.AddSampler(nq::SamplerSpec::Trades("t", 1).Columns({"mbo_test_features.trades"}));
 
     if (int r = TestParquetWriter(catalog, tmp)) return r;
     if (int r = TestWriterEngine(catalog, tmp)) return r;

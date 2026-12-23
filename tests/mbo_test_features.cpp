@@ -4,7 +4,7 @@
 
 #include <nq/feature.hpp>
 
-namespace nq_example {
+namespace nqtest {
 
 struct Spread : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
@@ -33,9 +33,9 @@ private:
 
 struct TradeVolume : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
-        {"buy_vol", "qty", "cumulative aggressor-buy volume", nq::kCumulative},
-        {"sell_vol", "qty", "cumulative aggressor-sell volume", nq::kCumulative},
-        {"trades", "count", "cumulative trade count", nq::kCumulative},
+        {"buy_vol", "qty", "aggressor-buy volume", nq::kDelta},
+        {"sell_vol", "qty", "aggressor-sell volume", nq::kDelta},
+        {"trades", "count", "trade count", nq::kDelta},
     });
 
     explicit TradeVolume(const nq::Params& p)
@@ -70,6 +70,6 @@ private:
     std::int64_t trades_ = 0;
 };
 
-}  // namespace nq_example
+}  // namespace nqtest
 
-NQ_PLUGIN(nq_example::Spread, nq_example::TradeVolume)
+NQ_PLUGIN(nqtest::Spread, nqtest::TradeVolume)

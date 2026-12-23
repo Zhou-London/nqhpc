@@ -81,8 +81,8 @@ static int TestParsing() {
 static int TestFiles(const fs::path& tmp) {
     const fs::path dir = tmp / "plugins";
     fs::create_directories(dir);
-    fs::copy_file(NQ_EXAMPLE_FEATURES_PATH, dir / "b_test.so", fs::copy_options::overwrite_existing);
-    fs::copy_file(NQ_EXAMPLE_FEATURES_PATH, dir / "a_test.so", fs::copy_options::overwrite_existing);
+    fs::copy_file(NQ_MBO_TEST_FEATURES_PATH, dir / "b_test.so", fs::copy_options::overwrite_existing);
+    fs::copy_file(NQ_MBO_TEST_FEATURES_PATH, dir / "a_test.so", fs::copy_options::overwrite_existing);
     WriteFile(dir / "a_test.params", "# comment\n\n  min_qty = 5 \nlabel=x=y\n");
     WriteFile(dir / "notes.txt", "ignored\n");
 
@@ -111,33 +111,33 @@ static int TestCli(const fs::path& tmp) {
     CHECK(Has(r.out, "1s               time every=1000000000ns fill_gaps=yes cols=10"));
     CHECK(Has(r.out, "t                trades every=1 fill_gaps=no cols=10"));
 
-    r = Run("check --plugin " + Quote(NQ_EXAMPLE_FEATURES_PATH) + " --format json", tmp);
+    r = Run("check --plugin " + Quote(NQ_MBO_TEST_FEATURES_PATH) + " --format json", tmp);
     CHECK(r.code == 0);
-    CHECK(Has(r.out, "\"name\": \"example_features\"") && Has(r.out, "\"kind\": \"cumulative\"") && Has(r.out, "\"samplers\": [\n  ]"));
+    CHECK(Has(r.out, "\"name\": \"mbo_test_features\"") && Has(r.out, "\"kind\": \"delta\"") && Has(r.out, "\"samplers\": [\n  ]"));
     CHECK(Has(r.out, "\"crosses\": [\n  ]"));
 
-    const std::string cross = "--plugin " + Quote(NQ_EXAMPLE_CROSS_FEATURES_PATH);
-    r = Run("check " + cross + " --cross x=example_cross_features:1s --fill-gaps", tmp);
+    const std::string cross = "--plugin " + Quote(NQ_CROSS_TEST_FEATURES_PATH);
+    r = Run("check " + cross + " --cross x=cross_test_features:1s --fill-gaps", tmp);
     CHECK(r.code == 0 && Has(r.out, "crosses (1)"));
-    CHECK(Has(r.out, "x                example_cross_features every=1000000000ns fill_gaps=yes inputs=1 cols=4"));
-    r = Run("check " + cross + " --cross x=example_cross_features:1s --format json", tmp);
-    CHECK(r.code == 0 && Has(r.out, "\"plugin\": \"example_cross_features\"") && Has(r.out, "\"x.rank\""));
+    CHECK(Has(r.out, "x                cross_test_features every=1000000000ns fill_gaps=yes inputs=1 cols=4"));
+    r = Run("check " + cross + " --cross x=cross_test_features:1s --format json", tmp);
+    CHECK(r.code == 0 && Has(r.out, "\"plugin\": \"cross_test_features\"") && Has(r.out, "\"x.rank\""));
     r = Run("check " + cross + " --cross bad", tmp);
     CHECK(r.code == 5 && Has(r.err, "NAME=PLUGIN:EVERY"));
     r = Run("check " + cross + " --cross x=nope:1s", tmp);
     CHECK(r.code == 5 && Has(r.err, "unknown plugin"));
-    r = Run("check --plugin " + Quote(NQ_EXAMPLE_FEATURES_PATH) + " --cross x=example_features:1s", tmp);
+    r = Run("check --plugin " + Quote(NQ_MBO_TEST_FEATURES_PATH) + " --cross x=mbo_test_features:1s", tmp);
     CHECK(r.code == 5 && Has(r.err, "has no cross"));
-    r = Run("check " + cross + " --sampler x=time:1s --cross x=example_cross_features:1s", tmp);
+    r = Run("check " + cross + " --sampler x=time:1s --cross x=cross_test_features:1s", tmp);
     CHECK(r.code == 5 && Has(r.err, "duplicate table name"));
 
     const std::string feed = "run --adapter " + Quote(NQ_SYNTHETIC_ADAPTER_PATH) + " --adapter-param count=60 --adapter-param instruments=3 ";
     const fs::path xcsv = tmp / "xcsv";
-    r = Run(feed + cross + " --cross x=example_cross_features:10ns --out-format csv --out-dir " + Quote(xcsv), tmp);
+    r = Run(feed + cross + " --cross x=cross_test_features:10ns --out-format csv --out-dir " + Quote(xcsv), tmp);
     CHECK(r.code == 0 && fs::exists(xcsv / "x.csv"));
-    CHECK(Lines(xcsv / "x.csv").at(0) == "instrument,symbol,ts,example_cross_features.mid,x.mean,x.z,x.rank");
+    CHECK(Lines(xcsv / "x.csv").at(0) == "instrument,symbol,ts,cross_test_features.mid,x.mean,x.z,x.rank");
     const fs::path xpq = tmp / "xpq";
-    r = Run(feed + cross + " --cross x=example_cross_features:10ns --out-dir " + Quote(xpq), tmp);
+    r = Run(feed + cross + " --cross x=cross_test_features:10ns --out-dir " + Quote(xpq), tmp);
     CHECK(r.code == 0 && !Has(r.err, "error=") && ParquetRows(xpq / "x.parquet") == 19);
 
     r = Run("check --plugin " + Quote(NQ_FAKE_PLUGIN_PATH), tmp);
@@ -176,7 +176,7 @@ static int TestCli(const fs::path& tmp) {
 
 static int TestRunCli(const fs::path& tmp) {
     const std::string adapter = "--adapter " + Quote(NQ_SYNTHETIC_ADAPTER_PATH) + " --adapter-param count=10 --adapter-param instruments=2";
-    const std::string plugin = " --plugin " + Quote(NQ_EXAMPLE_FEATURES_PATH) + " --sampler e=events:3 --sampler t=trades:1";
+    const std::string plugin = " --plugin " + Quote(NQ_MBO_TEST_FEATURES_PATH) + " --sampler e=events:3 --sampler t=trades:1";
 
     const fs::path out = tmp / "out";
     Result r = Run("run " + adapter + plugin + " --out-format csv --out-dir " + Quote(out), tmp);
@@ -186,7 +186,7 @@ static int TestRunCli(const fs::path& tmp) {
     CHECK(Has(r.err, "wrote ") && fs::exists(out / "e.csv") && fs::exists(out / "t.csv"));
     const auto e_csv = Lines(out / "e.csv");
     CHECK(e_csv.size() == 5);
-    CHECK(e_csv[0] == "instrument,symbol,ts,example_features.spread,example_features.mid,example_features.buy_vol,example_features.sell_vol,example_features.trades");
+    CHECK(e_csv[0] == "instrument,symbol,ts,mbo_test_features.spread,mbo_test_features.mid,mbo_test_features.buy_vol,mbo_test_features.sell_vol,mbo_test_features.trades");
     CHECK(e_csv[1].rfind("1,SYN1,5,", 0) == 0 && e_csv[2].rfind("1,SYN1,9,", 0) == 0);
     CHECK(e_csv[3].rfind("2,SYN2,6,", 0) == 0 && e_csv[4].rfind("2,SYN2,10,", 0) == 0);
     CHECK(Lines(out / "t.csv").size() == 1);
@@ -225,7 +225,7 @@ static int TestRunCli(const fs::path& tmp) {
     CHECK(r.code == 4 && Has(r.err, "nq_adapter_init failed"));
     r = Run("check-feed " + adapter + " --adapter-param novalue", tmp);
     CHECK(r.code == 6);
-    r = Run("check-feed --adapter " + Quote(NQ_EXAMPLE_FEATURES_PATH), tmp);
+    r = Run("check-feed --adapter " + Quote(NQ_MBO_TEST_FEATURES_PATH), tmp);
     CHECK(r.code == 2 && Has(r.err, "missing symbol"));
     r = Run("check-feed " + adapter + " --adapter-param fail_after=6", tmp);
     CHECK(r.code == 7 && Has(r.err, "events=6") && Has(r.err, "adapter ended with status -2"));
@@ -234,10 +234,10 @@ static int TestRunCli(const fs::path& tmp) {
 
 static int TestOhlcvCli(const fs::path& tmp) {
     const std::string adapter = "--adapter " + Quote(NQ_SYNTHETIC_OHLCV_ADAPTER_PATH) + " --adapter-param count=10 --adapter-param instruments=2";
-    const std::string plugin = " --plugin " + Quote(NQ_EXAMPLE_OHLCV_FEATURES_PATH);
+    const std::string plugin = " --plugin " + Quote(NQ_OHLCV_TEST_FEATURES_PATH);
     const std::string samplers = " --sampler each=events:1 --sampler 1m=time:1m";
     const std::string mbo_adapter = "--adapter " + Quote(NQ_SYNTHETIC_ADAPTER_PATH) + " --adapter-param count=10";
-    const std::string mbo_plugin = " --plugin " + Quote(NQ_EXAMPLE_FEATURES_PATH);
+    const std::string mbo_plugin = " --plugin " + Quote(NQ_MBO_TEST_FEATURES_PATH);
 
     const fs::path pq = tmp / "ohlcv_pq";
     Result r = Run("run " + adapter + plugin + samplers + " --out-dir " + Quote(pq), tmp);
@@ -252,7 +252,7 @@ static int TestOhlcvCli(const fs::path& tmp) {
     CHECK(r.code == 0);
     const auto each_csv = Lines(csv / "each.csv");
     CHECK(each_csv.size() >= 2);
-    CHECK(each_csv[0] == "instrument,symbol,ts,example_ohlcv_features.close,example_ohlcv_features.range,example_ohlcv_features.volume,example_ohlcv_features.count");
+    CHECK(each_csv[0] == "instrument,symbol,ts,ohlcv_test_features.close,ohlcv_test_features.range,ohlcv_test_features.volume,ohlcv_test_features.count");
     CHECK(each_csv[1] == "1,SYN1,0,101,3,1,1");
 
     r = Run("check" + plugin + samplers, tmp);

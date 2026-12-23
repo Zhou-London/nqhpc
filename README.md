@@ -27,17 +27,11 @@ Requires CMake 3.28, a C++23 compiler, and Apache Arrow with Parquet.
 
 ```bash
 cmake -S . -B build && cmake --build build -j && ctest --test-dir build
-build/nqhpc run --adapter build/plugins/adapters/synthetic.so \
-                --adapter-param count=100000 --adapter-param instruments=3 \
-                --plugin build/plugins/features/example_features.so \
-                --sampler e=events:1000
 build/nqhpc run --adapter build/plugins/adapters/synthetic_ohlcv.so \
                 --adapter-param count=100000 --adapter-param instruments=3 \
-                --plugin build/plugins/features/example_ohlcv_features.so \
+                --plugin build/plugins/features/ta_ohlcv.so \
                 --sampler 5m=time:5m
 ```
-
-The first command reads an MBO feed, the second an OHLCV feed.
 
 `run` writes into `out/` under the current directory. `--out-dir` picks another directory. `nqhpc help` lists the subcommands: `check`, `run`, and `check-feed`.
 
@@ -79,17 +73,21 @@ Sampling has three layers. Each layer uses only the layer below it.
 |---|---|---|
 | clock | `Clock/TimerWheel` | Wakes a key when the event clock reaches its due time. Holds the timers in a two-level wheel: 4096 slots of one millisecond, then 4096 slots of 4.096 seconds. Knows nothing about instruments or samplers |
 | trigger | `Feature/Trigger`: `BarTrigger`, `CountTrigger` | Decides when a row is due and calls `emit(ts)`. Pure logic: no plugins, no output |
-| row | `Feature/Sampler` | Reads feature values, turns cumulative columns into deltas, and pushes the row to the sink |
+| row | `Feature/Sampler` | Reads feature values, diffs `delta` columns against their previous sample, and pushes the row to the sink |
 
 `PipelineTable` joins the layers. On each record it fires the due timers, applies the record to its own instrument, and schedules that instrument's next due time. An idle instrument costs nothing per record.
+
+Every feature column is either `snapshot` or `delta`:
+- `snapshot` columns carry their own time semantics (for example, a 20-day moving average, RSI, or current spread) and are written as is, regardless of sampler rate.
+- `delta` columns inherit their period from the sampler (for example, volume, trade count, or log return): the plugin keeps a running total and each sampler writes `current - previous`.
 
 A cross computes columns across all instruments on a time grid. `--cross NAME=PLUGIN:EVERY` runs the cross that `PLUGIN` exports and writes one more table named `NAME`:
 
 ```bash
-build/nqhpc run --adapter build/plugins/adapters/synthetic.so \
+build/nqhpc run --adapter build/plugins/adapters/synthetic_ohlcv.so \
                 --adapter-param count=100000 --adapter-param instruments=3 \
-                --plugin build/plugins/features/example_cross_features.so \
-                --cross x=example_cross_features:1us
+                --plugin build/plugins/features/ta_ohlcv.so \
+                --cross xs=ta_ohlcv:5m
 ```
 
 | Class | Job |
@@ -97,9 +95,9 @@ build/nqhpc run --adapter build/plugins/adapters/synthetic.so \
 | `Feature/CrossPanel` | Holds the input and output columns of one cross, one row per instrument, column-major and 64-byte aligned. Tracks the rows that had a record since the last boundary |
 | `Feature/CrossStage` | Owns the clock of one cross. At a boundary it reads the changed instruments, calls the cross, and pushes one block of rows to the sink |
 
-`PipelineTable` fires a cross before the samplers of the same instant, so a sampler row at a boundary sees the cross output of that boundary. A record costs one comparison and one bit per cross. `tests/cross_bench` measures the cost per boundary. A cross reads only snapshot columns.
+`PipelineTable` fires a cross before the samplers of the same instant, so a sampler row at a boundary sees the cross output of that boundary. A record costs one comparison and one bit per cross. `tests/cross_bench` measures the cost per boundary. A cross reads only `snapshot` columns (raw `delta` totals have no sampling period).
 
-`ta_ohlcv` exports a cross that ranks and z-scores its 8 snapshot features across instruments. Its cumulative features `ret`, `gap`, `rv` and `gk` get no cross-section; a feature that needs one needs a snapshot twin first. Each instrument row of the sampler table carries the result as `ta_ohlcv.<feature>_rank` and `ta_ohlcv.<feature>_z`. This run reads the lake data that `nqlake mmap` writes from `plugins/adapters/nqlake_ohlcv/mmap.sql`:
+`ta_ohlcv` exports a cross that ranks and z-scores its 8 `snapshot` features across instruments. Its `delta` features `ret`, `gap`, `rv` and `gk` get no cross-section; a feature that needs one needs a fixed-window `snapshot` twin first. Each instrument row of the sampler table carries the result as `ta_ohlcv.<feature>_rank` and `ta_ohlcv.<feature>_z`. This run reads the lake data that `nqlake mmap` writes from `plugins/adapters/nqlake_ohlcv/mmap.sql`:
 
 ```bash
 build/nqhpc run --adapter build/plugins/adapters/nqlake_ohlcv.so \
@@ -107,7 +105,7 @@ build/nqhpc run --adapter build/plugins/adapters/nqlake_ohlcv.so \
                 --sampler 1h=time:1h --cross xs=ta_ohlcv:1h
 ```
 
-Warm-up fills feature state before the feed starts. An adapter may send OHLCV bars ahead of its first record, and `PipelineTable` hands each bar to the features of its instrument. A warm-up bar moves no clock and writes no row. Cumulative columns count from the end of warm-up. The feed report shows the number as `warmup_bars`.
+Warm-up fills feature state before the feed starts. An adapter may send OHLCV bars ahead of its first record, and `PipelineTable` hands each bar to the features of its instrument. A warm-up bar moves no clock and writes no row. Delta columns count from the end of warm-up. The feed report shows the number as `warmup_bars`.
 
 `nqlake_ohlcv` sends the bars before `warmup_until` as warm-up bars. `ta_ohlcv` ignores warm-up bars. Its indicators start from the first feed record.
 
@@ -120,6 +118,6 @@ The `ts` of an OHLCV record is the start of its period. A `time` sampler with th
 | Path | Contents |
 |---|---|
 | `src/`, `include/` | the engine |
-| `plugins/` | one example feature plugin and one synthetic adapter per feed, the `example_cross_features` plugin with a cross, the `nqlake_ohlcv` adapter, the `ta_ohlcv` feature plugin with a cross |
+| `plugins/` | the `synthetic`, `synthetic_ohlcv` and `nqlake_ohlcv` adapters, and the `ta_ohlcv` feature plugin with a cross |
 | `tests/` | one test executable per layer |
 | `shared/` | nlib and [NQCPPSDK](https://github.com/Zhou-London/nqcppsdk), fetched by CMake at the `GIT_TAG` pins |

@@ -64,19 +64,16 @@ struct TableSchema {
 
 class FeatureCatalog {
 public:
-    /* ---------- CTR/DTRs ---------- */
     FeatureCatalog() = default;
     FeatureCatalog(const FeatureCatalog&) = delete;
     FeatureCatalog& operator=(const FeatureCatalog&) = delete;
 
-    /* ---------- Member Functions ---------- */
     std::size_t LoadPlugin(const std::string& path, std::string name = "", KeyValues params = {});
     void AddSampler(SamplerSpec spec);
     void AddCross(CrossSpec spec);
     void AddCross(std::string name, std::string_view plugin, std::int64_t every, bool fill_gaps = false);
     void RequireFeed(Feed adapter_feed) const;
 
-    /* ---------- Getters ---------- */
     Feed GetFeed() const noexcept { return feed_; }
     const std::vector<LoadedPlugin>& Plugins() const noexcept { return plugins_; }
     const std::vector<ColumnInfo>& Columns() const noexcept { return columns_; }
@@ -94,7 +91,6 @@ private:
     std::size_t FindPlugin(std::string_view name) const;
     void RegisterCross(CrossSpec spec, std::optional<std::size_t> plugin);
 
-    /* ---------- Internal States ---------- */
     Feed feed_ = Feed::MBO;
     std::vector<LoadedPlugin> plugins_;
     std::vector<ColumnInfo> columns_;

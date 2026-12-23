@@ -16,7 +16,7 @@ using namespace nqtest;
 
 static int TestMarket() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     catalog.AddSampler(nq::SamplerSpec::Trades("t", 1).Columns({"test.trades"}));
 
@@ -75,7 +75,7 @@ static int TestMarket() {
 
 static int TestIdleBars() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     catalog.AddSampler(nq::SamplerSpec::Time("1s_fill", kSec, true));
 
@@ -100,7 +100,7 @@ static int TestIdleBars() {
 
 static int TestQueueDrain() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     nq::PipelineTable<nq_mbo> table(catalog, &ResolveTwoInstruments, {.expected_orders = 16}, 4);
 
@@ -120,7 +120,7 @@ static int TestQueueDrain() {
 
 static int TestSession() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Events("e", 10));
 
     nq::host::AdapterPlugin adapter(NQ_SYNTHETIC_ADAPTER_PATH);

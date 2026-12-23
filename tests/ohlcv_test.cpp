@@ -36,9 +36,9 @@ static bool RowIs(const nq::RowBuffer& rows, std::size_t i, std::int64_t ts, con
 
 static int TestPipeline() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_OHLCV_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "test");
     CHECK(catalog.GetFeed() == nq::Feed::OHLCV && catalog.Columns().size() == 4);
-    CHECK(catalog.Columns()[0].name == "test.close" && catalog.Columns()[2].kind == NQ_COLUMN_CUMULATIVE);
+    CHECK(catalog.Columns()[0].name == "test.close" && catalog.Columns()[2].kind == NQ_COLUMN_DELTA);
     catalog.AddSampler(nq::SamplerSpec::Time("1m", kMin));
     catalog.AddSampler(nq::SamplerSpec::Time("5m", 5 * kMin));
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
@@ -70,7 +70,7 @@ static int TestPipeline() {
 
 static int TestTable() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_OHLCV_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1m", kMin));
 
     nq::PipelineTable<nq_ohlcv> table(catalog, &ResolveTwoInstruments);
@@ -98,7 +98,7 @@ static int TestTable() {
 
 static int TestSession() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_OHLCV_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
     catalog.AddSampler(nq::SamplerSpec::Time("1m", kMin));
 
@@ -123,17 +123,17 @@ static int TestSession() {
 
 static int TestFeedRules() {
     nq::FeatureCatalog mbo;
-    mbo.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "book");
+    mbo.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "book");
     CHECK(mbo.GetFeed() == nq::Feed::MBO);
-    CHECK(Throws<nq::FeedMismatchError>([&] { mbo.LoadPlugin(NQ_EXAMPLE_OHLCV_FEATURES_PATH, "ohlcv"); }));
+    CHECK(Throws<nq::FeedMismatchError>([&] { mbo.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "ohlcv"); }));
     CHECK(mbo.Plugins().size() == 1);
     mbo.AddSampler(nq::SamplerSpec::Trades("t", 1));
     mbo.RequireFeed(nq::Feed::MBO);
     CHECK(Throws<nq::FeedMismatchError>([&] { mbo.RequireFeed(nq::Feed::OHLCV); }));
 
     nq::FeatureCatalog ohlcv;
-    ohlcv.LoadPlugin(NQ_EXAMPLE_OHLCV_FEATURES_PATH, "ohlcv");
-    CHECK(Throws<nq::FeedMismatchError>([&] { ohlcv.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "book"); }));
+    ohlcv.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "ohlcv");
+    CHECK(Throws<nq::FeedMismatchError>([&] { ohlcv.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "book"); }));
     CHECK(Throws<nq::FeedMismatchError>([&] { ohlcv.AddSampler(nq::SamplerSpec::Trades("t", 1)); }));
     ohlcv.AddSampler(nq::SamplerSpec::Events("e", 1));
     ohlcv.RequireFeed(nq::Feed::OHLCV);

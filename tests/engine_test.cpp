@@ -33,13 +33,13 @@ static int TestAdapter() {
 
 static int TestPipeline() {
     nq::FeatureCatalog catalog;
-    const std::size_t idx = catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    const std::size_t idx = catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     CHECK(idx == 0 && catalog.Plugins().size() == 1);
     CHECK(catalog.Columns().size() == 5);
     CHECK(catalog.Columns()[0].name == "test.spread" && catalog.Columns()[0].kind == NQ_COLUMN_SNAPSHOT);
-    CHECK(catalog.Columns()[2].name == "test.buy_vol" && catalog.Columns()[2].kind == NQ_COLUMN_CUMULATIVE);
+    CHECK(catalog.Columns()[2].name == "test.buy_vol" && catalog.Columns()[2].kind == NQ_COLUMN_DELTA);
 
-    CHECK(Throws<std::invalid_argument>([&] { catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test"); }));
+    CHECK(Throws<std::invalid_argument>([&] { catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test"); }));
 
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     catalog.AddSampler(nq::SamplerSpec::Time("1s_fill", kSec, true));
@@ -50,7 +50,7 @@ static int TestPipeline() {
     CHECK(Throws<std::invalid_argument>([&] { catalog.AddSampler(nq::SamplerSpec::Time("bad", kSec).Columns({"nope"})); }));
     CHECK(Throws<std::invalid_argument>([&] { catalog.AddSampler(nq::SamplerSpec::Events("zero", 0)); }));
     CHECK(Throws<std::invalid_argument>([&] { catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec)); }));
-    CHECK(Throws<std::logic_error>([&] { catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "late"); }));
+    CHECK(Throws<std::logic_error>([&] { catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "late"); }));
 
     nq::Pipeline<nq_mbo> pipe(catalog, nq::Instrument{0, "TEST", 1, 1});
     nq::FeatureEngine& eng = pipe.Engine();
@@ -113,7 +113,7 @@ static int TestPipeline() {
 
 static int TestClearMidBar() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec).Columns({"test.buy_vol", "test.trades"}));
     nq::Pipeline<nq_mbo> pipe(catalog, nq::Instrument{0, "TEST", 1, 1});
     const nq::RowBuffer& rows = pipe.Engine().GetSampler(0).Rows();

@@ -7,7 +7,7 @@ namespace nqtest {
 
 struct Volume : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
-        {"vol", "qty", "cumulative traded volume", nq::kCumulative},
+        {"vol", "qty", "traded volume", nq::kDelta},
     });
 
     explicit Volume(const nq::Params&) {}

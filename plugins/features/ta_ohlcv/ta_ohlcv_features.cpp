@@ -174,10 +174,10 @@ private:
 class TechnicalAnalysis : public nq::FeatureBase {
 public:
     static constexpr auto kColumns = nq::MakeColumns({
-        {"ret", "log", "close-to-close log return", nq::kCumulative},
-        {"gap", "log", "log return from the previous close to the open", nq::kCumulative},
-        {"rv", "var", "squared close-to-close log return", nq::kCumulative},
-        {"gk", "var", "Garman-Klass variance", nq::kCumulative},
+        {"ret", "log", "close-to-close log return", nq::kDelta},
+        {"gap", "log", "log return from the previous close to the open", nq::kDelta},
+        {"rv", "var", "squared close-to-close log return", nq::kDelta},
+        {"gk", "var", "Garman-Klass variance", nq::kDelta},
         {"natr", "ratio", "average true range over close"},
         {"ema_dev", "atr", "close minus its EMA, in average true ranges"},
         {"adx", "index", "average directional index, 0 to 100"},

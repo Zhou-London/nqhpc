@@ -17,7 +17,7 @@ const char* RequiresName(std::uint8_t r) {
     return "?";
 }
 
-const char* KindName(std::uint8_t k) { return k == NQ_COLUMN_CUMULATIVE ? "cumulative" : "snapshot"; }
+const char* KindName(std::uint8_t k) { return k == NQ_COLUMN_DELTA ? "delta" : "snapshot"; }
 
 const char* TriggerName(const TimeBars&) { return "time"; }
 const char* TriggerName(const EveryEvents&) { return "events"; }

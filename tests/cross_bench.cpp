@@ -113,8 +113,8 @@ struct Result {
     std::uint64_t blocks = 0;
 };
 
-void LoadExample(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "f"); }
-void LoadCrossPlugin(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_EXAMPLE_CROSS_FEATURES_PATH, "c"); }
+void LoadMbo(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "f"); }
+void LoadCrossPlugin(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_CROSS_TEST_FEATURES_PATH, "c"); }
 
 template <class Configure>
 Result Run(const Feed& feed, Configure&& configure) {
@@ -154,30 +154,30 @@ int main(int argc, char** argv) {
     std::printf("instruments=%u events=%zu events_per_ms=%lld bars=%llu (1ms bars)\n", instruments, count,
                 static_cast<long long>(per_ms), static_cast<unsigned long long>(feed.bars));
 
-    const Result base = Run(feed, LoadExample);
+    const Result base = Run(feed, LoadMbo);
     Print("no sampler", base, base, feed);
     Print("row sampler 1ms", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddSampler(nq::SamplerSpec::Time("s", kMs).Columns({"f.mid"}));
           }), base, feed);
     Print("row sampler 1ms fill", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddSampler(nq::SamplerSpec::Time("s", kMs, true).Columns({"f.mid"}));
           }), base, feed);
     Print("cross noop", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddCross(Cross<Noop>(kMs, false));
           }), base, feed);
     Print("cross zscore", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddCross(Cross<ZScore>(kMs, false));
           }), base, feed);
     Print("cross zscore fill", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddCross(Cross<ZScore>(kMs, true));
           }), base, feed);
     Print("cross rank", Run(feed, [](nq::FeatureCatalog& c) {
-              LoadExample(c);
+              LoadMbo(c);
               c.AddCross(Cross<Rank>(kMs, false));
           }), base, feed);
 

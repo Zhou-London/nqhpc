@@ -4,7 +4,7 @@
 
 #include <nq/feature.hpp>
 
-namespace nq_example {
+namespace nqtest {
 
 struct Candle : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
@@ -32,8 +32,8 @@ private:
 
 struct Volume : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
-        {"volume", "qty", "cumulative volume", nq::kCumulative},
-        {"count", "count", "cumulative record count", nq::kCumulative},
+        {"volume", "qty", "traded volume", nq::kDelta},
+        {"count", "count", "record count", nq::kDelta},
     });
 
     explicit Volume(const nq::Params&) {}
@@ -60,6 +60,6 @@ private:
     std::int64_t count_ = 0;
 };
 
-}  // namespace nq_example
+}  // namespace nqtest
 
-NQ_OHLCV_PLUGIN(nq_example::Candle, nq_example::Volume)
+NQ_OHLCV_PLUGIN(nqtest::Candle, nqtest::Volume)

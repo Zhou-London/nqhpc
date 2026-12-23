@@ -124,14 +124,14 @@ static int TestPanel() {
 
 static int TestCatalog() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
 
     const auto rejects = [&](nq::CrossSpec spec) {
         return Throws<std::invalid_argument>([&] { catalog.AddCross(std::move(spec)); });
     };
-    nq::CrossSpec cumulative = DemeanSpec("a", false);
-    cumulative.inputs = {"test.trades"};
+    nq::CrossSpec delta = DemeanSpec("a", false);
+    delta.inputs = {"test.trades"};
     nq::CrossSpec unknown = DemeanSpec("a", false);
     unknown.inputs = {"test.nope"};
     nq::CrossSpec no_operator = DemeanSpec("a", false);
@@ -140,7 +140,7 @@ static int TestCatalog() {
     no_inputs.inputs.clear();
     nq::CrossSpec no_period = DemeanSpec("a", false);
     no_period.bars.every = 0;
-    CHECK(rejects(cumulative) && rejects(unknown) && rejects(no_operator) && rejects(no_inputs) && rejects(no_period));
+    CHECK(rejects(delta) && rejects(unknown) && rejects(no_operator) && rejects(no_inputs) && rejects(no_period));
     CHECK(rejects(DemeanSpec("1s", false)));
 
     catalog.AddCross(DemeanSpec("x", false));
@@ -150,7 +150,7 @@ static int TestCatalog() {
     CHECK(t.names.size() == 3 && t.names[0] == "test.mid" && t.names[1] == "x.demean" && t.names[2] == "x.n");
 
     CHECK(Throws<std::invalid_argument>([&] { catalog.AddSampler(nq::SamplerSpec::Time("x", kSec)); }));
-    CHECK(Throws<std::logic_error>([&] { catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "late"); }));
+    CHECK(Throws<std::logic_error>([&] { catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "late"); }));
     return 0;
 }
 
@@ -158,7 +158,7 @@ static int TestStage() {
     std::vector<Call> calls;
     std::vector<Call> fill_calls;
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddCross(DemeanSpec("x", false, &calls));
     catalog.AddCross(DemeanSpec("xf", true, &fill_calls));
 
@@ -204,7 +204,7 @@ static int TestStage() {
 
 static int TestGrowth() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddCross(DemeanSpec("x", true));
 
     nq::PipelineTable<nq_mbo> table(catalog, nullptr, {.expected_orders = 4}, 4);
@@ -223,8 +223,8 @@ static int TestGrowth() {
 
 static int TestPluginCross() {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_CROSS_FEATURES_PATH, "c");
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "plain");
+    catalog.LoadPlugin(NQ_CROSS_TEST_FEATURES_PATH, "c");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "plain");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec).Columns({"c.mid", "c.market_mid", "c.rel_mid"}));
 
     const auto rejects = [&](const char* name, const char* plugin, std::int64_t every) {
@@ -256,7 +256,7 @@ static int TestPluginCross() {
     CHECK(c.Ts(1) == 5 * kSec && Near(c.At(1, 0), 11.0) && Near(c.At(1, 1), 164.0 / 3.0));
 
     nq::FeatureCatalog wide;
-    wide.LoadPlugin(NQ_EXAMPLE_CROSS_FEATURES_PATH, "c");
+    wide.LoadPlugin(NQ_CROSS_TEST_FEATURES_PATH, "c");
     wide.AddSampler(nq::SamplerSpec::Time("1s", kSec).Columns({"c.market_mid"}));
     wide.AddCross("x", "c", kSec, true);
     nq::PipelineTable<nq_mbo> big(wide, nullptr, {.expected_orders = 4}, 4);
@@ -275,7 +275,7 @@ static int TestPluginCross() {
 
 static int TestOutput(const fs::path& tmp) {
     nq::FeatureCatalog catalog;
-    catalog.LoadPlugin(NQ_EXAMPLE_FEATURES_PATH, "test");
+    catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     catalog.AddCross(DemeanSpec("x", false));
 

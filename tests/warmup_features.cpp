@@ -10,7 +10,7 @@ struct History : nq::FeatureBase {
     static constexpr auto kColumns = nq::MakeColumns({
         {"bars", "count", "warm-up bars received"},
         {"close", "price", "close of the last warm-up bar"},
-        {"volume", "qty", "warm-up volume plus traded quantity", nq::kCumulative},
+        {"volume", "qty", "warm-up volume plus traded quantity", nq::kDelta},
     });
 
     explicit History(const nq::Params& p)
