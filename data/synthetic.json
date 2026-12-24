@@ -1,0 +1,263 @@
+{
+  "note": "Synthetic venue SYN with SYN1..SYN16 for local nqhpc CLI runs and benchmarks (import via `nqdb import data/synthetic.json`).",
+  "tick_rules": [
+    {
+      "name": "SYN_TICK",
+      "bands": [
+        {
+          "price_from": "0",
+          "tick_size": "0.01"
+        }
+      ]
+    }
+  ],
+  "venues": [
+    {
+      "code": "SYN",
+      "name": "Synthetic Venue",
+      "timezone": "UTC"
+    }
+  ],
+  "instruments": [
+    {
+      "key": "SYN1",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 1",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN1", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN2",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 2",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN2", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN3",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 3",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN3", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN4",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 4",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN4", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN5",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 5",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN5", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN6",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 6",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN6", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN7",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 7",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN7", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN8",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 8",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN8", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN9",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 9",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN9", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN10",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 10",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN10", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN11",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 11",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN11", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN12",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 12",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN12", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN13",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 13",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN13", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN14",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 14",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN14", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN15",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 15",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN15", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    },
+    {
+      "key": "SYN16",
+      "asset_class": "EQUITY",
+      "name": "Synthetic 16",
+      "listings": [
+        {
+          "venue": "SYN",
+          "currency": "USD",
+          "is_primary": true,
+          "listed_on": "1970-01-01",
+          "symbols": [{ "symbol": "SYN16", "from": "1970-01-01" }],
+          "specs": [{ "from": "1970-01-01", "lot_size": "1", "tick_rule": "SYN_TICK" }]
+        }
+      ]
+    }
+  ]
+}

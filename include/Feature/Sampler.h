@@ -12,6 +12,7 @@
 
 #include <Feature/RowBuffer.h>
 #include <Feature/Trigger.h>
+#include <Slot.h>
 #include <Writer/RowSink.h>
 
 namespace nq {
@@ -62,7 +63,7 @@ class Sampler {
 
 public:
     Sampler(const SamplerTrigger& trigger, std::vector<std::string> names, std::vector<SamplerColumn> columns,
-            RowSink* sink, std::uint32_t table, std::uint32_t instrument);
+            RowSink* sink, std::uint32_t table, Slot slot);
 
     const RowBuffer& Rows() const noexcept { return rows_; }
     std::size_t Ncol() const noexcept { return sources_.size(); }
@@ -91,7 +92,7 @@ public:
 
 private:
     struct DeltaColumn {
-        std::size_t slot;
+        std::size_t column;
         double baseline = 0.0;
         double carry = 0.0;
     };
@@ -110,7 +111,7 @@ private:
     std::vector<double> row_;
     RowSink* sink_;
     std::uint32_t table_;
-    std::uint32_t instrument_;
+    Slot slot_;
 };
 
 }  // namespace nq

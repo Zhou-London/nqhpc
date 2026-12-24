@@ -2,7 +2,7 @@
 #include <atomic>
 #include <cmath>
 #include <numbers>
-#include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include <nq/adapter_host.hpp>
@@ -13,6 +13,7 @@
 #include <Session.h>
 
 #include "support.hpp"
+#include "test_secmaster.hpp"
 
 using namespace nqtest;
 
@@ -21,7 +22,7 @@ enum TaColumn : std::size_t {
     kNatrRank, kNatrZ, kClvRank = 22, kClvZ,
 };
 
-static nq_ohlcv Minute(std::int64_t minute, std::uint32_t instrument) {
+static nq_ohlcv Minute(std::int64_t minute, std::int64_t instrument) {
     const double base = static_cast<double>(minute);
     return Ohlcv(minute * kMin, instrument, 100 + base, 102 + base, 99 + base, 101 + base, 1 + 0.5 * base);
 }
@@ -43,14 +44,14 @@ static int TestPipeline() {
     catalog.AddSampler(nq::SamplerSpec::Time("5m", 5 * kMin));
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
 
-    nq::Pipeline<nq_ohlcv> pipe(catalog, nq::Instrument{0, "TEST", 1, 1});
+    nq::Pipeline<nq_ohlcv> pipe(catalog, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
     const nq::RowBuffer& one_minute = pipe.Engine().GetSampler(0).Rows();
     const nq::RowBuffer& five_minutes = pipe.Engine().GetSampler(1).Rows();
     const nq::RowBuffer& each = pipe.Engine().GetSampler(2).Rows();
 
     for (std::int64_t minute = 0; minute < 7; ++minute) {
         pipe.Engine().Advance(minute * kMin);
-        pipe.Apply(Minute(minute, 0));
+        pipe.Apply(Minute(minute, 1));
     }
     CHECK(each.RowCount() == 7 &&
           RowIs(each, 0, 0, {.close = 101, .range = 3, .volume = 1, .count = 1}) &&
@@ -73,15 +74,16 @@ static int TestTable() {
     catalog.LoadPlugin(NQ_OHLCV_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1m", kMin));
 
-    nq::PipelineTable<nq_ohlcv> table(catalog, &ResolveTwoInstruments);
+    const nq::SecMaster sec_master = MakeTwoInstruments();
+    nq::PipelineTable<nq_ohlcv> table(catalog, sec_master);
     table.Apply(Minute(0, 1));
     table.Apply(Minute(0, 2));
     table.Apply(Minute(1, 1));
     table.Apply(Minute(2, 1));
-    table.Apply(Minute(2, 3));
-    CHECK(table.InstrumentCount() == 3 && table.Stats().events == 5 && table.Stats().ts_regressions == 0);
-    CHECK(table.Stats().instrument_unknown == 1 && table.Find(3)->Engine().GetInstrument().symbol == "#3");
-    CHECK(table.Find(1)->Engine().GetInstrument().symbol == "AAA" && table.Entries()[1].stats.events == 3);
+    CHECK(Throws<std::runtime_error>([&] { table.Apply(Minute(2, 3)); }));
+    CHECK(table.InstrumentCount() == 2 && table.Stats().events == 4 && table.Stats().ts_regressions == 0);
+    CHECK(table.Find(1)->Engine().GetInstrument().symbol == "AAA" &&
+          table.SlotAt(*table.FindSlot(1)).stats.events == 3);
 
     const nq::RowBuffer& a = table.Find(1)->Engine().GetSampler(0).Rows();
     const nq::RowBuffer& b = table.Find(2)->Engine().GetSampler(0).Rows();
@@ -102,17 +104,18 @@ static int TestSession() {
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
     catalog.AddSampler(nq::SamplerSpec::Time("1m", kMin));
 
+    const nq::SecMaster sec_master = MakeSyntheticSecMaster(2);
     nq::host::AdapterPlugin adapter(NQ_SYNTHETIC_OHLCV_ADAPTER_PATH);
     CHECK(adapter.Schema().feed == NQ_FEED_OHLCV);
     nq::ParamsBuilder pb;
     pb.PriceScale(NQ_PRICE_SCALE).Set("count", "20").Set("instruments", "2");
-    nq::Session<nq_ohlcv> session(catalog, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_ohlcv> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{false};
     const nq::RunResult r = session.Run(stop);
     CHECK(!r.interrupted && r.adapter_status == 0 && r.consumed == 20);
 
     const nq::PipelineTable<nq_ohlcv>& table = session.Pipelines();
-    CHECK(table.InstrumentCount() == 2 && table.Stats().events == 20 && table.Stats().instrument_unknown == 0);
+    CHECK(table.InstrumentCount() == 2 && table.Stats().events == 20);
     CHECK(table.Find(2)->Engine().GetInstrument().symbol == "SYN2");
     const nq::RowBuffer& each = table.Find(2)->Engine().GetSampler(0).Rows();
     const nq::RowBuffer& one_minute = table.Find(2)->Engine().GetSampler(1).Rows();
@@ -154,10 +157,10 @@ static int TestTechnicalAnalysis() {
     CHECK(catalog.Columns().back().name == "ta.rvol_z" && catalog.Columns().back().kind == NQ_COLUMN_SNAPSHOT);
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
 
-    nq::Pipeline<nq_ohlcv> pipe(catalog, nq::Instrument{0, "TEST", 1, 1});
+    nq::Pipeline<nq_ohlcv> pipe(catalog, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
     for (std::int64_t minute = 0; minute < 60; ++minute) {
         pipe.Engine().Advance(minute * kMin);
-        pipe.Apply(Minute(minute, 0));
+        pipe.Apply(Minute(minute, 1));
     }
     const nq::RowBuffer& each = pipe.Engine().GetSampler(0).Rows();
     CHECK(each.RowCount() == 60);
@@ -177,11 +180,11 @@ static int TestTechnicalAnalysis() {
     nq::FeatureCatalog rth_only;
     rth_only.LoadPlugin(NQ_TA_OHLCV_PATH, "ta", {{"rth_only", "1"}});
     rth_only.AddSampler(nq::SamplerSpec::Events("each", 1));
-    nq::Pipeline<nq_ohlcv> rth_pipe(rth_only, nq::Instrument{0, "TEST", 1, 1});
+    nq::Pipeline<nq_ohlcv> rth_pipe(rth_only, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
     const std::int64_t ten_eastern = 15 * 60 * kMin;
-    for (std::int64_t minute = 0; minute < 3; ++minute) rth_pipe.Apply(Minute(minute, 0));
-    rth_pipe.Apply(Ohlcv(ten_eastern, 0, 200, 202, 199, 201, 1));
-    rth_pipe.Apply(Ohlcv(ten_eastern + kMin, 0, 201, 203, 200, 202, 1));
+    for (std::int64_t minute = 0; minute < 3; ++minute) rth_pipe.Apply(Minute(minute, 1));
+    rth_pipe.Apply(Ohlcv(ten_eastern, 1, 200, 202, 199, 201, 1));
+    rth_pipe.Apply(Ohlcv(ten_eastern + kMin, 1, 201, 203, 200, 202, 1));
     const nq::RowBuffer& rth_rows = rth_pipe.Engine().GetSampler(0).Rows();
     CHECK(rth_rows.RowCount() == 5 && Near(rth_rows.Row(2)[kRet], 0) && std::isnan(rth_rows.Row(2)[kClv]));
     CHECK(Near(rth_rows.Row(3)[kRet], 0) && Near(rth_rows.Row(3)[kClv], 2.0 / 3.0));
@@ -189,13 +192,14 @@ static int TestTechnicalAnalysis() {
     return 0;
 }
 
-static std::optional<nq::Instrument> ResolveCross(std::uint32_t id) {
-    static const char* const kSymbols[] = {"AAA", "BBB", "CCC", "DDD", "QQQ"};
-    if (id < 1 || id > 5) return std::nullopt;
-    return nq::Instrument{id, kSymbols[id - 1], 1, 1};
+static nq::SecMaster MakeCrossSecMaster() {
+    TestSecMasterBuilder b;
+    const char* const kSymbols[] = {"AAA", "BBB", "CCC", "DDD", "QQQ"};
+    for (std::int64_t id = 1; id <= 5; ++id) b.AddInstrument(kSymbols[id - 1], kEpochDay, id);
+    return b.Build();
 }
 
-static nq_ohlcv ClvBar(std::int64_t ts, std::uint32_t instrument, double close) {
+static nq_ohlcv ClvBar(std::int64_t ts, std::int64_t instrument, double close) {
     return Ohlcv(ts, instrument, 100, 110, 90, close, 1);
 }
 
@@ -219,16 +223,17 @@ static int TestTechnicalCross() {
     const nq::CrossTemplate& t = catalog.Crosses()[0];
     CHECK(t.names.size() == 24 && t.names[0] == "ta.natr" && t.names[7] == "ta.rvol" && t.names[8] == "xs.natr_rank");
 
-    nq::PipelineTable<nq_ohlcv> table(catalog, &ResolveCross);
+    const nq::SecMaster sec_master = MakeCrossSecMaster();
+    nq::PipelineTable<nq_ohlcv> table(catalog, sec_master);
     const double hour0[] = {95, 100, 105, 110, 100};
-    for (std::uint32_t id = 1; id <= 5; ++id) table.Apply(ClvBar(0, id, hour0[id - 1]));
+    for (std::int64_t id = 1; id <= 5; ++id) table.Apply(ClvBar(0, id, hour0[id - 1]));
     table.Apply(ClvBar(kHour, 1, 110));
     table.Apply(ClvBar(kHour, 2, 90));
     table.Apply(ClvBar(kHour, 3, 100));
     table.Apply(ClvBar(2 * kHour, 1, 100));
     table.Apply(ClvBar(2 * kHour, 2, 100));
     CHECK(std::isnan(table.Find(4)->Engine().ReadAll()[kClvRank]));
-    for (std::uint32_t id = 1; id <= 5; ++id) table.Apply(Ohlcv(3 * kHour, id, 95, 101, 90, 95, 1));
+    for (std::int64_t id = 1; id <= 5; ++id) table.Apply(Ohlcv(3 * kHour, id, 95, 101, 90, 95, 1));
     table.Close();
 
     const nq::RowBuffer& aaa = table.Find(1)->Engine().GetSampler(0).Rows();
@@ -252,7 +257,7 @@ static int TestTechnicalCross() {
     CHECK(Near(ccc.At(1, kClvRank), 0.5) && Near(ccc.At(1, kClvZ), clv_z_aaa_bbb_ccc[2]));
     const auto& blocks = table.Crosses()[0].Blocks();
     CHECK(blocks.size() == 4 && blocks[1].ts == 2 * kHour);
-    CHECK(blocks[1].instruments == (std::vector<std::uint32_t>{1, 2, 3}));
+    CHECK((blocks[1].slots == std::vector<nq::Slot>{nq::Slot{0}, nq::Slot{1}, nq::Slot{2}}));
 
     CHECK(aaa.Ts(2) == 3 * kHour && std::isnan(aaa.At(2, kClvRank)) && std::isnan(aaa.At(2, kClvZ)));
     CHECK(std::isnan(bbb.At(2, kClvRank)) && Near(bbb.At(2, kClv), 0.5));

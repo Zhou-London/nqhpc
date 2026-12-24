@@ -25,7 +25,9 @@ WriterEngine::WriterEngine(std::unique_ptr<ParquetWriter> writer, std::size_t qu
       spare_by_table_(SparePools(writer_->TableCount(), queue_capacity)),
       thread_([this](std::stop_token st) { Run(st); }) {}
 
-void WriterEngine::Register(const Instrument& instrument) { Enqueue(instrument); }
+void WriterEngine::Register(Slot slot, const Instrument& instrument) {
+    Enqueue(SlotRegistration{slot, instrument});
+}
 
 void WriterEngine::Push(FeatureBlock block) { Enqueue(std::move(block)); }
 
@@ -35,7 +37,7 @@ FeatureBlock WriterEngine::Acquire(std::uint32_t table) {
 }
 
 void WriterEngine::Recycle(FeatureBlock block) {
-    block.instruments.clear();
+    block.slots.clear();
     block.values.clear();
     spare_by_table_[block.table].try_push(std::move(block));
 }
@@ -62,10 +64,11 @@ void WriterEngine::Run(std::stop_token st) {
             try {
                 if (auto* block = std::get_if<FeatureBlock>(&*message)) {
                     writer_->Write(*block);
-                    written_.fetch_add(block->instruments.size(), std::memory_order_relaxed);
+                    written_.fetch_add(block->slots.size(), std::memory_order_relaxed);
                     Recycle(std::move(*block));
                 } else {
-                    writer_->Register(std::get<Instrument>(*message));
+                    const auto& reg = std::get<SlotRegistration>(*message);
+                    writer_->Register(reg.slot, reg.instrument);
                 }
             } catch (const std::exception& e) {
                 error_ = e.what();

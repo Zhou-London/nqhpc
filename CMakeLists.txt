@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(nqhpc
-    VERSION 0.2.0
+    VERSION 0.3.0
     LANGUAGES C CXX
 )
 
@@ -21,9 +21,15 @@ FetchContent_Declare(nlib
     GIT_SHALLOW ON
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared/nlib
 )
+FetchContent_Declare(nqdb
+    GIT_REPOSITORY https://github.com/Zhou-London/nqdb.git
+    GIT_TAG v0.2.0
+    GIT_SHALLOW ON
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared/nqdb
+)
 FetchContent_Declare(nqcppsdk
     GIT_REPOSITORY https://github.com/Zhou-London/nqcppsdk.git
-    GIT_TAG v0.5.0
+    GIT_TAG v0.6.0
     GIT_SHALLOW ON
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared/nqcppsdk
 )
@@ -32,7 +38,7 @@ FetchContent_Declare(cli11
     GIT_TAG v2.7.2
     GIT_SHALLOW ON
 )
-FetchContent_MakeAvailable(nlib nqcppsdk cli11)
+FetchContent_MakeAvailable(nlib nqdb nqcppsdk cli11)
 
 find_package(Arrow REQUIRED CONFIG)
 find_package(Parquet REQUIRED CONFIG)
@@ -41,6 +47,7 @@ add_library(nqhpc_core STATIC
     src/Clock/TimerWheel.cpp
     src/Orderbook.cpp
     src/Config.cpp
+    src/SecMaster.cpp
     src/Feature/OrderbookView.cpp
     src/Feature/Sampler.cpp
     src/Feature/CrossPanel.cpp
@@ -58,7 +65,7 @@ add_library(nqhpc_core STATIC
 target_include_directories(nqhpc_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(nqhpc_core PUBLIC nlib::nlib nqcppsdk::nqcppsdk Parquet::parquet_shared ${CMAKE_DL_LIBS})
+target_link_libraries(nqhpc_core PUBLIC nlib::nlib nq::db nqcppsdk::nqcppsdk Parquet::parquet_shared ${CMAKE_DL_LIBS})
 target_compile_options(nqhpc_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_subdirectory(plugins)

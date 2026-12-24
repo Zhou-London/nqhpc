@@ -16,6 +16,7 @@
 #include <nq/params.hpp>
 
 #include "support.hpp"
+#include "test_secmaster.hpp"
 
 using namespace nqtest;
 namespace fs = std::filesystem;
@@ -27,7 +28,7 @@ constexpr std::int64_t kUndefPrice = std::numeric_limits<std::int64_t>::max();
 
 struct Bar {
     std::int64_t ts, open, high, low, close, volume;
-    std::int64_t instrument = 7;
+    std::string symbol = "SYM7";
 };
 
 std::shared_ptr<arrow::Array> Int64s(const std::vector<std::int64_t>& values) {
@@ -37,27 +38,26 @@ std::shared_ptr<arrow::Array> Int64s(const std::vector<std::int64_t>& values) {
 }
 
 void WriteLake(const fs::path& file, const std::vector<Bar>& bars) {
-    std::vector<std::int64_t> ts, id, open, high, low, close, volume;
+    std::vector<std::int64_t> ts, open, high, low, close, volume;
     arrow::StringBuilder symbol;
     for (const Bar& bar : bars) {
         ts.push_back(bar.ts);
-        id.push_back(bar.instrument);
         open.push_back(bar.open);
         high.push_back(bar.high);
         low.push_back(bar.low);
         close.push_back(bar.close);
         volume.push_back(bar.volume);
-        if (!symbol.Append("SYM" + std::to_string(bar.instrument)).ok()) std::abort();
+        if (!symbol.Append(bar.symbol).ok()) std::abort();
     }
     const auto schema = arrow::schema({
-        arrow::field("ts_event", arrow::int64()), arrow::field("instrument_id", arrow::int64()),
-        arrow::field("open", arrow::int64()), arrow::field("high", arrow::int64()),
-        arrow::field("low", arrow::int64()), arrow::field("close", arrow::int64()),
-        arrow::field("volume", arrow::int64()), arrow::field("symbol", arrow::utf8()),
+        arrow::field("ts_event", arrow::int64()), arrow::field("open", arrow::int64()),
+        arrow::field("high", arrow::int64()), arrow::field("low", arrow::int64()),
+        arrow::field("close", arrow::int64()), arrow::field("volume", arrow::int64()),
+        arrow::field("symbol", arrow::utf8()),
     });
     const auto batch = arrow::RecordBatch::Make(
         schema, static_cast<std::int64_t>(bars.size()),
-        {Int64s(ts), Int64s(id), Int64s(open), Int64s(high), Int64s(low), Int64s(close), Int64s(volume),
+        {Int64s(ts), Int64s(open), Int64s(high), Int64s(low), Int64s(close), Int64s(volume),
          symbol.Finish().ValueOrDie()});
     fs::create_directories(file.parent_path());
     const auto out = arrow::io::FileOutputStream::Open(file.string()).ValueOrDie();
@@ -67,6 +67,13 @@ void WriteLake(const fs::path& file, const std::vector<Bar>& bars) {
 
 std::int64_t L(double price) { return Scaled(price, kLakeScale); }
 
+nq::SecMaster DefaultSecMaster() {
+    TestSecMasterBuilder b("XNAS");
+    b.AddInstrument("SYM7", kEpochDay, 7);
+    b.AddInstrument("SYM8", kEpochDay, 8);
+    return b.Build();
+}
+
 }  // namespace
 
 struct Emitted {
@@ -74,14 +81,16 @@ struct Emitted {
     std::vector<nq_ohlcv> live;
 };
 
-static std::optional<Emitted> RunAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
+static std::optional<Emitted> RunAdapterWith(const nq::SecMaster& sec_master, const std::vector<Bar>& lake_bars,
+                                             nq::ParamsBuilder pb = {}) {
     const fs::path home = fs::temp_directory_path() / ("nqlake_ohlcv_test_" + std::to_string(::getpid()));
     WriteLake(home / ".nqlake" / "mmap.arrow", lake_bars);
     ::setenv("HOME", home.c_str(), 1);
     nq::host::AdapterPlugin plugin(NQ_LAKE_OHLCV_ADAPTER_PATH);
+    const nq_instrument_lookup lookup = sec_master.LookupView();
     std::optional<Emitted> got;
     try {
-        auto adapter = plugin.Create(*pb.Build());
+        auto adapter = plugin.Create(*pb.Build(), &lookup);
         got.emplace();
         nq_ohlcv bar{};
         while (adapter.Warmup(bar) == NQ_NEXT_EVENT) got->warmup.push_back(bar);
@@ -92,12 +101,16 @@ static std::optional<Emitted> RunAdapter(const std::vector<Bar>& lake_bars, nq::
     return got;
 }
 
+static std::optional<Emitted> RunAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
+    return RunAdapterWith(DefaultSecMaster(), lake_bars, std::move(pb));
+}
+
 static std::vector<nq_ohlcv> BarsEmittedByAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
     return RunAdapter(lake_bars, std::move(pb)).value().live;
 }
 
-static Bar Flat(std::int64_t ts, double price, std::int64_t instrument = 7) {
-    return {ts, L(price), L(price), L(price), L(price), 10, instrument};
+static Bar Flat(std::int64_t ts, double price, std::string symbol = "SYM7") {
+    return {ts, L(price), L(price), L(price), L(price), 10, std::move(symbol)};
 }
 
 static std::vector<std::int64_t> Times(const std::vector<nq_ohlcv>& bars) {
@@ -157,14 +170,47 @@ static int TestReanchorsOnThirdAgreeingFarBar() {
 
 static int TestDisagreeingFarBarsRestartRun() {
     const auto got = BarsEmittedByAdapter({Flat(1, 100), Flat(2, 1), Flat(3, 9000), Flat(4, 1), Flat(5, 101), Flat(6, 1),
-                               Flat(7, 1), Flat(8, 1)});
+                                           Flat(7, 1), Flat(8, 1)});
     CHECK((Times(got) == std::vector<std::int64_t>{1, 5, 8}));
     return 0;
 }
 
 static int TestInstrumentsAreIndependent() {
-    const auto got = BarsEmittedByAdapter({Flat(1, 100, 7), Flat(2, 1, 8), Flat(3, 101, 7), Flat(4, 1.01, 8)});
+    const auto got = BarsEmittedByAdapter({Flat(1, 100, "SYM7"), Flat(2, 1, "SYM8"), Flat(3, 101, "SYM7"), Flat(4, 1.01, "SYM8")});
     CHECK((Times(got) == std::vector<std::int64_t>{1, 2, 3, 4}));
+    CHECK(got[0].instrument == 7 && got[1].instrument == 8);
+    return 0;
+}
+
+static int TestSkipsUnknownSymbolsAndResolvesPointInTime() {
+    TestSecMasterBuilder b("XNAS");
+    const auto meta = b.AddInstrument("FB", Day(2012, 5, 18), 5'000'000'001LL);
+    b.Rename(meta.listing, "META", Day(2022, 6, 9));
+    const auto goog_a = b.AddInstrument("GOOG", Day(2004, 8, 19), 5'000'000'002LL);
+    b.Rename(goog_a.listing, "GOOGL", Day(2014, 4, 3));
+    const auto goog_c = b.AddInstrument("GOOG", Day(2014, 4, 3), 5'000'000'003LL);
+    const nq::SecMaster sec_master = b.Build();
+
+    const auto got = RunAdapterWith(
+                         sec_master,
+                         {
+                             Flat(DayNs(2014, 4, 2), 1000, "GOOG"),
+                             Flat(DayNs(2014, 4, 2), 99, "UNKNOWN"),
+                             Flat(DayNs(2014, 4, 3), 10, "GOOG"),
+                             Flat(DayNs(2014, 4, 3), 1, "META_"),
+                             Flat(DayNs(2022, 6, 8), 190, "FB"),
+                             Flat(DayNs(2022, 6, 9), 1, "META"),
+                             Flat(DayNs(2022, 6, 9) + kSec, 192, "META"),
+                             Flat(DayNs(2022, 6, 9) + 2 * kSec, 192, "FB"),
+                         })
+                         .value()
+                         .live;
+
+    CHECK(got.size() == 4);
+    CHECK(got[0].instrument == goog_a.instrument_id && got[0].close == P(1000));
+    CHECK(got[1].instrument == goog_c.instrument_id && got[1].close == P(10));
+    CHECK(got[2].instrument == meta.instrument_id && got[2].close == P(190));
+    CHECK(got[3].instrument == meta.instrument_id && got[3].close == P(192));
     return 0;
 }
 
@@ -199,6 +245,7 @@ int main() {
     if (int r = TestReanchorsOnThirdAgreeingFarBar()) return r;
     if (int r = TestDisagreeingFarBarsRestartRun()) return r;
     if (int r = TestInstrumentsAreIndependent()) return r;
+    if (int r = TestSkipsUnknownSymbolsAndResolvesPointInTime()) return r;
     std::printf("ok\n");
     return 0;
 }

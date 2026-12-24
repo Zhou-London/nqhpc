@@ -2,19 +2,21 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
 
+#include <nlib/map.h>
 #include <nlib/single_queue.h>
+#include <nlib/typed_vector.h>
 
 #include <Clock/TimerWheel.h>
-#include <Defaults.h>
 #include <Feature/CrossStage.h>
 #include <Feature/FeatureCatalog.h>
 #include <Pipeline.h>
+#include <SecMaster.h>
+#include <Slot.h>
 
 namespace nq {
 
@@ -32,28 +34,20 @@ struct EventStats {
     }
 };
 
-struct InstrumentStats : EventStats {
-    bool resolved = true;
-};
-
 struct FeedStats : EventStats {
-    std::uint64_t instrument_unknown = 0;
     std::uint64_t warmup_bars = 0;
 };
 
 template <class Record>
 class PipelineTable {
 public:
-    using Resolver = std::function<std::optional<Instrument>(std::uint32_t)>;
-
     struct Entry {
-        std::uint32_t live_index = 0;
         std::unique_ptr<Pipeline<Record>> pipeline;
-        InstrumentStats stats;
+        EventStats stats;
     };
 
-    PipelineTable(const FeatureCatalog& catalog, Resolver resolver, PipelineOptions<Record> options = {},
-                  std::size_t instrument_slots = defaults::kInstrumentSlots, RowSink* sink = nullptr);
+    PipelineTable(const FeatureCatalog& catalog, const SecMaster& sec_master,
+                  PipelineOptions<Record> options = {}, RowSink* sink = nullptr);
 
     PipelineTable(const PipelineTable&) = delete;
     PipelineTable& operator=(const PipelineTable&) = delete;
@@ -64,30 +58,31 @@ public:
     std::size_t Consume(nlib::single_queue<Record>& q, std::size_t max = std::numeric_limits<std::size_t>::max());
     void Close();
 
-    Pipeline<Record>* Find(std::uint32_t instrument) noexcept;
-    const Pipeline<Record>* Find(std::uint32_t instrument) const noexcept;
-    const std::vector<Entry>& Entries() const noexcept { return entries_; }
+    std::optional<Slot> FindSlot(std::int64_t instrument_id) const noexcept;
+    Pipeline<Record>* Find(std::int64_t instrument_id) noexcept;
+    const Pipeline<Record>* Find(std::int64_t instrument_id) const noexcept;
+    const Entry& SlotAt(Slot slot) const noexcept { return slots_[slot]; }
+
     template <class Visit>
     void ForEachInstrument(Visit&& visit) const {
-        for (const Entry& entry : entries_) {
-            if (entry.pipeline) visit(entry);
-        }
+        for (const Entry& entry : slots_) visit(entry);
     }
+
     const std::vector<CrossStage>& Crosses() const noexcept { return crosses_; }
-    std::size_t InstrumentCount() const noexcept { return engines_.size(); }
+    std::size_t InstrumentCount() const noexcept { return slots_.size(); }
     const FeatureCatalog& Catalog() const noexcept { return *catalog_; }
     const FeedStats& Stats() const noexcept { return stats_; }
 
 private:
-    Entry& Resolve(std::uint32_t instrument);
+    Slot Resolve(std::int64_t instrument_id);
 
     const FeatureCatalog* catalog_;
-    Resolver resolver_;
+    const SecMaster* sec_master_;
     PipelineOptions<Record> options_;
     RowSink* sink_;
-    std::vector<Entry> entries_;
+    nlib::map<std::int64_t, Slot> id_to_slot_;
+    nlib::typed_vector<Slot, Entry> slots_;
     std::vector<FeatureEngine*> engines_;
-    std::vector<std::uint32_t> live_ids_;
     std::vector<CrossStage> crosses_;
     std::uint64_t cross_epoch_ = 0;
     TimerWheel timers_;

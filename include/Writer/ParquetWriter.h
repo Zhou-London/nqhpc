@@ -4,13 +4,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
+#include <nlib/typed_vector.h>
 #include <nq/instrument.hpp>
 
 #include <Defaults.h>
 #include <Feature/FeatureCatalog.h>
+#include <Slot.h>
 #include <Writer/RowSink.h>
 
 namespace nq {
@@ -27,7 +28,7 @@ public:
     ParquetWriter(const ParquetWriter&) = delete;
     ParquetWriter& operator=(const ParquetWriter&) = delete;
 
-    void Register(const Instrument& instrument);
+    void Register(Slot slot, const Instrument& instrument);
     void Write(const FeatureBlock& block);
     void Close();
 
@@ -45,7 +46,7 @@ private:
 
     ParquetOptions options_;
     std::vector<std::unique_ptr<Table>> tables_;
-    std::unordered_map<std::uint32_t, Instrument> instruments_;
+    nlib::typed_vector<Slot, Instrument> slots_;
     std::filesystem::path instruments_path_;
     bool instruments_written_ = false;
     bool closed_ = false;

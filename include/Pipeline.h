@@ -10,6 +10,7 @@
 #include <Feature/FeatureEngine.h>
 #include <Feature/OrderbookView.h>
 #include <Orderbook.h>
+#include <Slot.h>
 
 namespace nq {
 
@@ -27,9 +28,11 @@ class Pipeline;
 template <>
 class Pipeline<nq_mbo> {
 public:
-    Pipeline(const FeatureCatalog& catalog, Instrument spec, PipelineOptions<nq_mbo> options = {},
+    Pipeline(const FeatureCatalog& catalog, Slot slot, Instrument spec, PipelineOptions<nq_mbo> options = {},
              RowSink* sink = nullptr)
-        : book_(options.expected_orders), view_(MakeBookView(book_)), engine_(catalog, std::move(spec), sink, &view_) {}
+        : book_(options.expected_orders),
+          view_(MakeBookView(book_)),
+          engine_(catalog, slot, std::move(spec), sink, &view_) {}
 
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
@@ -51,8 +54,9 @@ private:
 template <>
 class Pipeline<nq_ohlcv> {
 public:
-    Pipeline(const FeatureCatalog& catalog, Instrument spec, PipelineOptions<nq_ohlcv> = {}, RowSink* sink = nullptr)
-        : engine_(catalog, std::move(spec), sink) {}
+    Pipeline(const FeatureCatalog& catalog, Slot slot, Instrument spec, PipelineOptions<nq_ohlcv> = {},
+             RowSink* sink = nullptr)
+        : engine_(catalog, slot, std::move(spec), sink) {}
 
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;

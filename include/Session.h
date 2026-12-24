@@ -7,12 +7,14 @@
 #include <optional>
 #include <string>
 
+#include <nq/adapter_abi.h>
 #include <nq/adapter_host.hpp>
 
 #include <Adapter/AdapterEngine.h>
 #include <Defaults.h>
 #include <Feature/FeatureCatalog.h>
 #include <PipelineTable.h>
+#include <SecMaster.h>
 #include <Writer/ParquetWriter.h>
 #include <Writer/WriterEngine.h>
 
@@ -35,23 +37,20 @@ struct RunResult {
 template <class Record>
 class Session {
 public:
-    /* ---------- CTR/DTRs ---------- */
-    Session(const FeatureCatalog& catalog, const host::AdapterPlugin& adapter, const nq_params& adapter_params,
-            std::unique_ptr<ParquetWriter> writer = nullptr,
+    Session(const FeatureCatalog& catalog, const SecMaster& sec_master, const host::AdapterPlugin& adapter,
+            const nq_params& adapter_params, std::unique_ptr<ParquetWriter> writer = nullptr,
             std::size_t queue_capacity = defaults::kQueueCapacity);
 
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    /* ---------- Member Functions ---------- */
     RunResult Run(const std::atomic<bool>& stop);
 
-    /* ---------- Getters ---------- */
     const PipelineTable<Record>& Pipelines() const noexcept { return table_; }
     const WriterEngine* Writer() const noexcept { return writer_ ? &*writer_ : nullptr; }
 
 private:
-    /* ---------- Internal States ---------- */
+    nq_instrument_lookup lookup_;
     AdapterEngine<Record> adapter_;
     std::optional<WriterEngine> writer_;
     PipelineTable<Record> table_;

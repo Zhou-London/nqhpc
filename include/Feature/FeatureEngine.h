@@ -11,13 +11,14 @@
 
 #include <Feature/FeatureCatalog.h>
 #include <Feature/Sampler.h>
+#include <Slot.h>
 #include <Writer/RowSink.h>
 
 namespace nq {
 
 class FeatureEngine {
 public:
-    FeatureEngine(const FeatureCatalog& catalog, Instrument spec, RowSink* sink = nullptr,
+    FeatureEngine(const FeatureCatalog& catalog, Slot slot, Instrument spec, RowSink* sink = nullptr,
                   const nq_book_view* book = nullptr);
 
     FeatureEngine(const FeatureEngine&) = delete;

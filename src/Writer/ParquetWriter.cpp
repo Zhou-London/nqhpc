@@ -58,7 +58,7 @@ struct ParquetWriter::Table {
     std::filesystem::path path;
     std::shared_ptr<arrow::Schema> schema;
     std::unique_ptr<parquet::arrow::FileWriter> writer;
-    arrow::UInt32Builder instrument;
+    arrow::Int64Builder instrument_id;
     arrow::StringBuilder symbol;
     arrow::Int64Builder ts;
     arrow::Date32Builder date;
@@ -71,7 +71,7 @@ struct ParquetWriter::Table {
         : path(std::move(p)),
           schema(std::move(s)),
           writer(OpenWriter(path, *schema, row_group_rows)),
-          instrument(arrow::default_memory_pool()),
+          instrument_id(arrow::default_memory_pool()),
           ts(arrow::default_memory_pool()),
           date(arrow::default_memory_pool()) {
         columns.resize(ncol);
@@ -85,7 +85,7 @@ ParquetWriter::ParquetWriter(const FeatureCatalog& catalog, const std::filesyste
     for (std::size_t t = 0; t < catalog.TableCount(); ++t) {
         const TableSchema table = catalog.Table(t);
         arrow::FieldVector fields;
-        fields.push_back(arrow::field("instrument", arrow::uint32(), false));
+        fields.push_back(arrow::field("instrument_id", arrow::int64(), false));
         fields.push_back(arrow::field("symbol", arrow::utf8(), false));
         fields.push_back(arrow::field("ts", arrow::int64(), false));
         fields.push_back(arrow::field("date", arrow::date32(), false));
@@ -113,30 +113,37 @@ std::vector<std::filesystem::path> ParquetWriter::Files() const {
     return out;
 }
 
-void ParquetWriter::Register(const Instrument& instrument) {
+void ParquetWriter::Register(Slot slot, const Instrument& instrument) {
     if (closed_) throw std::logic_error("ParquetWriter::Register after Close");
-    if (!instruments_.emplace(instrument.id, instrument).second) {
-        throw std::invalid_argument("instrument " + std::to_string(instrument.id) + " is registered twice");
+    if (slot.value() != slots_.size()) {
+        throw std::invalid_argument("slot " + std::to_string(slot.value()) + " registered out of order (expected " +
+                                    std::to_string(slots_.size()) + ")");
     }
+    slots_.emplace_back(instrument);
 }
 
 void ParquetWriter::Write(const FeatureBlock& block) {
     if (closed_) throw std::logic_error("ParquetWriter::Write after Close");
     if (block.table >= tables_.size()) throw std::out_of_range("FeatureBlock.table out of range");
     Table& t = *tables_[block.table];
-    const std::size_t nrow = block.instruments.size();
+    const std::size_t nrow = block.slots.size();
     if (block.values.size() != nrow * t.columns.size()) {
         throw std::invalid_argument(t.path.string() + ": block has " + std::to_string(block.values.size()) +
                                     " values, schema needs " + std::to_string(nrow * t.columns.size()));
     }
-    for (const std::uint32_t id : block.instruments) {
-        if (!instruments_.contains(id)) {
-            throw std::invalid_argument(t.path.string() + ": instrument " + std::to_string(id) + " is not registered");
+    for (const Slot slot : block.slots) {
+        if (slot.value() >= slots_.size()) {
+            throw std::invalid_argument(t.path.string() + ": slot " + std::to_string(slot.value()) +
+                                        " is not registered");
         }
     }
     const auto n = static_cast<std::int64_t>(nrow);
-    Check(t.instrument.AppendValues(block.instruments.data(), n), t.path);
-    for (const std::uint32_t id : block.instruments) Check(t.symbol.Append(instruments_.find(id)->second.symbol), t.path);
+    Check(t.instrument_id.Reserve(n), t.path);
+    for (const Slot slot : block.slots) {
+        const Instrument& inst = slots_[slot];
+        t.instrument_id.UnsafeAppend(inst.id);
+        Check(t.symbol.Append(inst.symbol), t.path);
+    }
     Check(t.ts.Reserve(n), t.path);
     for (std::int64_t i = 0; i < n; ++i) t.ts.UnsafeAppend(block.ts);
     const std::int32_t day = DayOf(block.ts);
@@ -153,11 +160,13 @@ void ParquetWriter::Flush(Table& t) {
     if (t.pending == 0) return;
     arrow::ArrayVector arrays;
     arrays.reserve(4 + t.columns.size());
-    arrays.push_back(Unwrap(t.instrument.Finish(), t.path));
+    arrays.push_back(Unwrap(t.instrument_id.Finish(), t.path));
     arrays.push_back(Unwrap(t.symbol.Finish(), t.path));
     arrays.push_back(Unwrap(t.ts.Finish(), t.path));
     arrays.push_back(Unwrap(t.date.Finish(), t.path));
-    for (auto& c : t.columns) arrays.push_back(std::make_shared<arrow::DoubleArray>(t.pending, Unwrap(c.Finish(), t.path)));
+    for (auto& c : t.columns) {
+        arrays.push_back(std::make_shared<arrow::DoubleArray>(t.pending, Unwrap(c.Finish(), t.path)));
+    }
     const auto batch = arrow::RecordBatch::Make(t.schema, t.pending, std::move(arrays));
     Check(t.writer->WriteRecordBatch(*batch), t.path);
     t.rows += static_cast<std::uint64_t>(t.pending);
@@ -166,17 +175,17 @@ void ParquetWriter::Flush(Table& t) {
 
 void ParquetWriter::WriteInstruments() {
     std::vector<const Instrument*> by_id;
-    by_id.reserve(instruments_.size());
-    for (const auto& [id, instrument] : instruments_) by_id.push_back(&instrument);
+    by_id.reserve(slots_.size());
+    for (const Instrument& instrument : slots_) by_id.push_back(&instrument);
     std::ranges::sort(by_id, {}, &Instrument::id);
 
     const auto schema = arrow::schema({
-        arrow::field("instrument", arrow::uint32(), false),
+        arrow::field("instrument_id", arrow::int64(), false),
         arrow::field("symbol", arrow::utf8(), false),
         arrow::field("tick_size", arrow::int64(), false),
         arrow::field("lot_size", arrow::int64(), false),
     });
-    arrow::UInt32Builder ids;
+    arrow::Int64Builder ids;
     arrow::StringBuilder symbols;
     arrow::Int64Builder ticks;
     arrow::Int64Builder lots;

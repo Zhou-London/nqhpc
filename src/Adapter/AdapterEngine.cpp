@@ -15,7 +15,6 @@ void AdapterEngine<Record>::Warmup(const std::atomic<bool>& stop, const std::fun
     while (!stop.load(std::memory_order_relaxed)) {
         const int rc = adapter_.Warmup(bar);
         if (rc == NQ_NEXT_EVENT) {
-            Discover(bar.instrument);
             on_bar(bar);
             continue;
         }
@@ -42,49 +41,29 @@ void AdapterEngine<Record>::Stop() noexcept {
 }
 
 template <class Record>
-std::optional<Instrument> AdapterEngine<Record>::FindInstrument(std::uint32_t id) const {
-    std::lock_guard lock(mu_);
-    auto it = instruments_.find(id);
-    if (it == instruments_.end()) return std::nullopt;
-    return it->second;
-}
-
-template <class Record>
-void AdapterEngine<Record>::Discover(std::uint32_t id) {
-    if (!seen_.insert(id).second) return;
-    
-    const auto found = adapter_.Instrument(id);
-    if (!found) return;
-    
-    std::lock_guard lock(mu_);
-    instruments_.emplace(id, Instrument{id, found->symbol ? found->symbol : "", found->tick_size, found->lot_size});
-}
-
-template <class Record>
 bool AdapterEngine<Record>::Push(Record record, const std::stop_token& st) noexcept {
     bool stalled = false;
     while (!queue_.try_push(std::move(record))) {
         if (st.stop_requested()) return false;
-        
+
         if (!stalled) {
             stalled = true;
             stalls_.fetch_add(1, std::memory_order_relaxed);
         }
-        
+
         std::this_thread::yield();
     }
-    
+
     return true;
 }
 
 template <class Record>
 void AdapterEngine<Record>::Run(std::stop_token st) {
     Record record;
-    
+
     while (!st.stop_requested()) {
         const int rc = adapter_.Next(record);
         if (rc == NQ_NEXT_EVENT) {
-            Discover(record.instrument);
             if (!Push(record, st)) return;
             continue;
         }
@@ -92,7 +71,7 @@ void AdapterEngine<Record>::Run(std::stop_token st) {
             std::this_thread::yield();
             continue;
         }
-        
+
         End(rc);
         return;
     }

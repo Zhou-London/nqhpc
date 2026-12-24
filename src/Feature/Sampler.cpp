@@ -13,13 +13,13 @@ AnyTrigger MakeTrigger(const EveryTrades& trades) { return CountTrigger(trades.e
 }  // namespace
 
 Sampler::Sampler(const SamplerTrigger& trigger, std::vector<std::string> names, std::vector<SamplerColumn> columns,
-                 RowSink* sink, std::uint32_t table, std::uint32_t instrument)
+                 RowSink* sink, std::uint32_t table, Slot slot)
     : trigger_(std::visit([](const auto& t) { return MakeTrigger(t); }, trigger)),
       rows_(std::move(names)),
       row_(columns.size(), 0.0),
       sink_(sink),
       table_(table),
-      instrument_(instrument) {
+      slot_(slot) {
     sources_.reserve(columns.size());
     for (const SamplerColumn& c : columns) {
         if (c.kind == NQ_COLUMN_DELTA) deltas_.push_back(DeltaColumn{sources_.size()});
@@ -30,8 +30,8 @@ Sampler::Sampler(const SamplerTrigger& trigger, std::vector<std::string> names, 
 void Sampler::Emit(std::int64_t ts, std::span<const double> values) {
     for (std::size_t i = 0; i < sources_.size(); ++i) row_[i] = values[sources_[i]];
     for (DeltaColumn& d : deltas_) {
-        const double v = row_[d.slot];
-        row_[d.slot] = v - d.baseline + d.carry;
+        const double v = row_[d.column];
+        row_[d.column] = v - d.baseline + d.carry;
         d.baseline = v;
         d.carry = 0.0;
     }
@@ -42,17 +42,17 @@ void Sampler::Emit(std::int64_t ts, std::span<const double> values) {
     FeatureBlock block = sink_->Acquire(table_);
     block.table = table_;
     block.ts = ts;
-    block.instruments.assign(1, instrument_);
+    block.slots.assign(1, slot_);
     block.values.assign(row_.begin(), row_.end());
     sink_->Push(std::move(block));
 }
 
 void Sampler::CarryDelta(std::span<const double> values) noexcept {
-    for (DeltaColumn& d : deltas_) d.carry += values[sources_[d.slot]] - d.baseline;
+    for (DeltaColumn& d : deltas_) d.carry += values[sources_[d.column]] - d.baseline;
 }
 
 void Sampler::ResetBaseline(std::span<const double> values) noexcept {
-    for (DeltaColumn& d : deltas_) d.baseline = values[sources_[d.slot]];
+    for (DeltaColumn& d : deltas_) d.baseline = values[sources_[d.column]];
 }
 
 }  // namespace nq

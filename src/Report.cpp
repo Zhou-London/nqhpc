@@ -93,8 +93,8 @@ void PrintBookStats(std::FILE* out, const Orderbook::Stats& s) {
 template <class Record>
 void PrintFeedSummary(std::FILE* out, const PipelineTable<Record>& table, const RunResult& result) {
     const FeedStats& f = table.Stats();
-    std::fprintf(out, "feed  events=%" PRIu64 " instruments=%zu ts_regressions=%" PRIu64 " instrument_unknown=%" PRIu64 " stalls=%" PRIu64 " warmup_bars=%" PRIu64 " first_ts=%" PRId64 " last_ts=%" PRId64 " adapter_status=%d%s\n",
-                 f.events, table.InstrumentCount(), f.ts_regressions, f.instrument_unknown, result.stalls, f.warmup_bars, f.first_ts,
+    std::fprintf(out, "feed  events=%" PRIu64 " instruments=%zu ts_regressions=%" PRIu64 " stalls=%" PRIu64 " warmup_bars=%" PRIu64 " first_ts=%" PRId64 " last_ts=%" PRId64 " adapter_status=%d%s\n",
+                 f.events, table.InstrumentCount(), f.ts_regressions, result.stalls, f.warmup_bars, f.first_ts,
                  f.last_ts, result.adapter_status, result.interrupted ? " interrupted" : "");
 
     if (result.writer) {
@@ -106,8 +106,8 @@ void PrintFeedSummary(std::FILE* out, const PipelineTable<Record>& table, const 
 template <class Entry>
 void PrintInstrumentSummary(std::FILE* out, const Entry& e) {
     const Instrument& spec = e.pipeline->Engine().GetInstrument();
-    std::fprintf(out, "  %-6u %-16s %s events=%" PRIu64 " ts_regressions=%" PRIu64, spec.id, spec.symbol.c_str(),
-                 e.stats.resolved ? "" : "(unresolved)", e.stats.events, e.stats.ts_regressions);
+    std::fprintf(out, "  %-6" PRId64 " %-16s events=%" PRIu64 " ts_regressions=%" PRIu64, spec.id,
+                 spec.symbol.c_str(), e.stats.events, e.stats.ts_regressions);
 }
 
 }  // namespace

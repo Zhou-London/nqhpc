@@ -11,6 +11,7 @@
 #include <Feature/CrossPanel.h>
 #include <Feature/FeatureCatalog.h>
 #include <Feature/FeatureEngine.h>
+#include <Slot.h>
 #include <Writer/RowSink.h>
 
 namespace nq {
@@ -18,7 +19,6 @@ namespace nq {
 class CrossStage {
 public:
     using Engines = std::span<FeatureEngine* const>;
-    using Ids = std::span<const std::uint32_t>;
 
     CrossStage(const CrossTemplate& cross, std::uint32_t table, RowSink* sink, std::uint64_t& epoch);
 
@@ -27,19 +27,19 @@ public:
     std::size_t Ncol() const noexcept { return cross_->names.size(); }
     std::uint64_t Fires() const noexcept { return fires_; }
 
-    void Attach(std::uint32_t row, Engines engines);
-    void Touch(std::uint32_t row) { panel_.Touch(row); }
-    void Advance(std::int64_t ts, Engines engines, Ids ids) {
-        clock_.Advance(ts, HasChanges(), [&](std::int64_t at) { Fire(at, engines, ids); });
+    void Attach(Slot slot, Engines engines);
+    void Touch(Slot slot) { panel_.Touch(slot.value()); }
+    void Advance(std::int64_t ts, Engines engines) {
+        clock_.Advance(ts, HasChanges(), [&](std::int64_t at) { Fire(at, engines); });
     }
-    void Close(Engines engines, Ids ids) {
-        if (clock_.Armed(HasChanges())) Fire(clock_.Next(), engines, ids);
+    void Close(Engines engines) {
+        if (clock_.Armed(HasChanges())) Fire(clock_.Next(), engines);
     }
 
 private:
     bool HasChanges() const noexcept { return !panel_.Changed().empty(); }
-    void Fire(std::int64_t at, Engines engines, Ids ids);
-    void Emit(std::int64_t at, Ids ids);
+    void Fire(std::int64_t at, Engines engines);
+    void Emit(std::int64_t at);
     void Bind(std::uint32_t first, Engines engines);
 
     const CrossTemplate* cross_;

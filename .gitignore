@@ -2,6 +2,7 @@ build/
 .cache/
 .DS_Store
 shared/nlib/
+shared/nqdb/
 shared/nqcppsdk/
 dist/
 out/

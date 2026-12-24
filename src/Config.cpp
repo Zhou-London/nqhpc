@@ -7,11 +7,12 @@
 #include <optional>
 #include <stdexcept>
 
+#include <nq/db/secmaster/text.h>
+
 namespace nq {
 
 namespace {
 
-/* ---------- Parsing Helpers ---------- */
 std::string_view Trim(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
@@ -85,6 +86,18 @@ std::int64_t ParseDuration(std::string_view text) {
         throw std::invalid_argument("duration is too large: '" + std::string(text) + "'");
     }
     return value * unit->nanoseconds;
+}
+
+std::optional<db::secmaster::day_range> ParseDayRange(std::string_view from, std::string_view until) {
+    if (from.empty() && until.empty()) return std::nullopt;
+    if (from.empty() || until.empty()) {
+        throw std::invalid_argument("--from and --until must be given together");
+    }
+    const db::secmaster::day_range days{db::secmaster::parse_iso_date(from), db::secmaster::parse_iso_date(until)};
+    if (!(days.from < days.until)) {
+        throw std::invalid_argument("--from must be before --until");
+    }
+    return days;
 }
 
 SamplerSpec ParseSamplerSpec(std::string_view text, bool fill_gaps) {

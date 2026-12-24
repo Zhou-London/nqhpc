@@ -8,6 +8,7 @@
 #include <Session.h>
 
 #include "support.hpp"
+#include "test_secmaster.hpp"
 
 using namespace nqtest;
 
@@ -25,7 +26,8 @@ static int TestWarmupReachesFeaturesWithoutSampling() {
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec, true));
 
-    nq::PipelineTable<nq_mbo> table(catalog, ResolveTwoInstruments);
+    const nq::SecMaster sec_master = MakeTwoInstruments();
+    nq::PipelineTable<nq_mbo> table(catalog, sec_master);
     table.Warmup(Ohlcv(Sec(-7200), 1, 100, 102, 99, 101, 5));
     table.Warmup(Ohlcv(Sec(-7200), 2, 50, 51, 49, 50.5, 8));
     table.Warmup(Ohlcv(Sec(-3600), 1, 101, 104, 100, 103, 7));
@@ -55,9 +57,10 @@ static int TestSessionWarmsUpBeforeTheFeed() {
     catalog.LoadPlugin(NQ_WARMUP_FEATURES_PATH, "w");
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
 
+    const nq::SecMaster sec_master = MakeSyntheticSecMaster(2);
     nq::host::AdapterPlugin adapter(NQ_SYNTHETIC_ADAPTER_PATH);
     nq::ParamsBuilder pb = nq::ScaledParams({{"count", "4"}, {"instruments", "2"}, {"warmup", "3"}});
-    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{false};
     const nq::RunResult result = session.Run(stop);
 
@@ -70,11 +73,18 @@ static int TestSessionWarmsUpBeforeTheFeed() {
     return 0;
 }
 
+static nq::SecMaster MakeFlakySecMaster() {
+    TestSecMasterBuilder b("FLK");
+    b.AddInstrument("FLAKY", kEpochDay, 1);
+    return b.Build();
+}
+
 static int TestWarmupErrorEndsTheRun() {
     nq::FeatureCatalog catalog;
+    const nq::SecMaster sec_master = MakeFlakySecMaster();
     nq::host::AdapterPlugin adapter(NQ_FLAKY_WARMUP_ADAPTER_PATH);
     nq::ParamsBuilder pb;
-    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{false};
     const nq::RunResult result = session.Run(stop);
 
@@ -86,10 +96,11 @@ static int TestWarmupErrorEndsTheRun() {
 
 static int TestStopInterruptsStalledWarmup() {
     nq::FeatureCatalog catalog;
+    const nq::SecMaster sec_master = MakeFlakySecMaster();
     nq::host::AdapterPlugin adapter(NQ_FLAKY_WARMUP_ADAPTER_PATH);
     nq::ParamsBuilder pb;
     pb.Set("stall", "true");
-    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{true};
     const nq::RunResult result = session.Run(stop);
 

@@ -13,6 +13,7 @@
 #include <nlib/single_queue.h>
 #include <nq/instrument.hpp>
 
+#include <Slot.h>
 #include <Writer/ParquetWriter.h>
 #include <Writer/RowSink.h>
 
@@ -25,7 +26,7 @@ public:
     WriterEngine(const WriterEngine&) = delete;
     WriterEngine& operator=(const WriterEngine&) = delete;
 
-    void Register(const Instrument& instrument) override;
+    void Register(Slot slot, const Instrument& instrument) override;
     void Push(FeatureBlock block) override;
     FeatureBlock Acquire(std::uint32_t table) override;
     const std::string& Finish();
@@ -35,7 +36,12 @@ public:
     std::uint64_t Stalls() const noexcept { return stalls_.load(std::memory_order_relaxed); }
 
 private:
-    using Message = std::variant<FeatureBlock, Instrument>;
+    struct SlotRegistration {
+        Slot slot;
+        Instrument instrument;
+    };
+
+    using Message = std::variant<FeatureBlock, SlotRegistration>;
 
     void Enqueue(Message message);
     void Recycle(FeatureBlock block);
