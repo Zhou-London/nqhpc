@@ -50,17 +50,7 @@ CSV output has the same columns without `date`.
 
 ## Architecture
 
-```
-                        SymbolTable (symbol <-> uint32_t)
-                              │                  │
-adapter thread           main thread                        writer thread
-AdapterEngine            Session::Run                       WriterEngine
-  adapter.Next() ──►       PipelineTable (index -> Slot)      ParquetWriter (Slot -> symbol)
-                             per Slot: Pipeline
-                               Orderbook (MBO feed)
-                               FeatureEngine
-                                 plugins ─► Samplers ─────►
-```
+![NQ HPC Architecture Overview](docs/arch/overview.svg)
 
 - External identity is the `symbol` string. Adapters receive `nq::SymbolIndex` (`ToIndex(symbol) -> uint32_t`) and emit dense 0-based `symbol_index` values. Unknown indices fail fast.
 - Two single-producer single-consumer queues connect the three threads. A full queue makes the producer wait.
@@ -69,6 +59,8 @@ AdapterEngine            Session::Run                       WriterEngine
 - `Orderbook` keeps pooled orders in price levels and reduces resting orders on trades.
 - `FeatureEngine` calls the feature plugins on each record and passes their values to the samplers. It hands warm-up bars to the plugins only.
 - `WriterEngine` receives `Slot` registrations and `FeatureBlock`s keyed by `Slot`, so `ParquetWriter` writes `symbol` in O(1) via direct `Slot` indexing with zero hot-path hashing.
+
+![NQ HPC Main Thread Pipeline & Sampling](docs/arch/pipeline.svg)
 
 Sampling has three layers. Each layer uses only the layer below it.
 
@@ -122,6 +114,7 @@ The `ts` of an OHLCV record is the start of its period. A `time` sampler with th
 
 | Path | Contents |
 |---|---|
+| `docs/arch/` | architecture diagrams (`overview.d2`, `pipeline.d2` and exported SVGs) |
 | `src/`, `include/` | the engine |
 | `plugins/` | the `synthetic`, `synthetic_ohlcv` and `nqlake_ohlcv` adapters, and the `ta_ohlcv` feature plugin with a cross |
 | `tests/` | one test executable per layer |

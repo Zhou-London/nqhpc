@@ -1,0 +1,146 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: "Neutral Grey"
+    title: "NQ HPC Main Thread Pipeline & Sampling"
+    description: "Per-record execution flow inside PipelineTable::Apply: dense Slot routing, CrossStage-before-Sampler ordering, MBO/OHLCV dispatch, and 3-layer sampling."
+  }
+}
+
+direction: down
+
+classes: {
+  group: {
+    style.fill: "#f7f8fa"
+    style.stroke: "#8c96a5"
+    style.stroke-width: 1.5
+    style.border-radius: 8
+  }
+  focal_group: {
+    style.fill: "#fdf6f3"
+    style.stroke: "#bf4520"
+    style.stroke-width: 2
+    style.border-radius: 8
+  }
+  focal: {
+    style.fill: "#fdf1ed"
+    style.stroke: "#bf4520"
+    style.stroke-width: 2
+    style.border-radius: 6
+  }
+  cold: {
+    style.fill: "#ffffff"
+    style.stroke: "#7a869a"
+    style.stroke-dash: 4
+    style.border-radius: 6
+  }
+  sink: {
+    shape: queue
+    style.fill: "#eef3f8"
+    style.stroke: "#4f6d8a"
+    style.stroke-width: 1.5
+  }
+}
+
+routing: "Routing (PipelineTable::Apply)" {
+  class: group
+  direction: right
+
+  cold_init: "First-Sight Init\nSymbolTable::Symbol()\nallocate Slot + Pipeline" {class: cold}
+  record: "Record\nts, symbol_index"
+  index_map: "index_to_slot_[symbol_index]\nvector -> Slot" {class: focal}
+
+  record -> index_map: "hot path" {
+    style.stroke: "#bf4520"
+    style.stroke-width: 2
+  }
+  index_map -> cold_init: "unassigned" {style.stroke-dash: 3}
+}
+
+stages: "" {
+  style.fill: transparent
+  style.stroke: transparent
+  layout: grid {
+    rows: 1
+  }
+
+  cross: "Cross-Sectional" {
+    class: group
+    layout: hierarchical
+    direction: down
+
+    cross_stage: "CrossStage"
+    cross_panel: "CrossPanel\nsnapshot cols"
+
+    cross_stage -> cross_panel: "Gather -> CrossOperator::Apply()" {
+      style.stroke: "#bf4520"
+      style.stroke-width: 2
+    }
+  }
+
+  pipeline: "Per-Slot Pipeline" {
+    class: focal_group
+    layout: hierarchical
+    direction: down
+
+    dispatch: "Feed Dispatch" {class: focal}
+    orderbook: "Orderbook"
+    feature_engine: "FeatureEngine" {class: focal}
+
+    dispatch -> orderbook: "MBO" {
+      style.stroke: "#bf4520"
+      style.stroke-width: 2
+    }
+    orderbook -> feature_engine: "BookView + filled" {
+      style.stroke: "#bf4520"
+      style.stroke-width: 2
+    }
+    dispatch -> feature_engine: "OHLCV" {
+      style.stroke: "#bf4520"
+      style.stroke-width: 2
+    }
+  }
+
+  sampling: "Sampling" {
+    class: group
+    layout: hierarchical
+    direction: down
+
+    timer_wheel: "TimerWheel"
+    trigger: "Trigger\nBar / Event / Trade"
+    sampler: "Sampler\nsnapshot: as-is\ndelta: cur - prev"
+
+    timer_wheel -> trigger: "AdvanceTo(ts)\nwake due slots"
+    trigger -> sampler: "emit(ts)"
+  }
+
+  pipeline.feature_engine -> sampling.timer_wheel: "Step 4a: WakeBy(slot, Due())"
+  pipeline.feature_engine -> sampling.trigger: "Advance / OnEvent"
+  pipeline.feature_engine -> sampling.sampler: "ReadAll() values" {style.stroke-dash: 3}
+  pipeline.feature_engine -> cross.cross_stage: "Step 4b: Touch(slot)"
+  cross.cross_panel -> pipeline.feature_engine: "BindCross() readback" {
+    style.stroke-dash: 3
+    style.stroke: "#4f6d8a"
+  }
+}
+
+row_sink: "RowSink (WriterEngine)\nFeatureBlock" {class: sink}
+
+routing.index_map -> stages.cross: "Step 1: Advance(ts)\n(before same-ts samplers)" {
+  style.stroke: "#bf4520"
+  style.stroke-width: 2
+}
+routing.index_map -> stages.sampling: "Step 2: AdvanceTo(ts)"
+routing.index_map -> stages.pipeline: "Step 3: Advance(ts)\nApply(record)" {
+  style.stroke: "#bf4520"
+  style.stroke-width: 2
+}
+
+stages.sampling.sampler -> row_sink: "row block" {
+  style.stroke: "#bf4520"
+  style.stroke-width: 2
+}
+stages.cross.cross_panel -> row_sink: "cross block (Emit)" {
+  style.stroke: "#bf4520"
+  style.stroke-width: 2
+}
