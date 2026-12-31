@@ -92,7 +92,7 @@ build/nqhpc run --adapter build/plugins/adapters/synthetic_ohlcv.so \
 
 `PipelineTable` fires a cross before the samplers of the same instant, so a sampler row at a boundary sees the cross output of that boundary. A record costs one comparison and one bit per cross. `tests/cross_bench` measures the cost per boundary. A cross reads only `snapshot` columns (raw `delta` totals have no sampling period).
 
-`ta_ohlcv` exports a cross that ranks and z-scores its 8 `snapshot` features across instruments. Its `delta` features `ret`, `gap`, `rv` and `gk` get no cross-section; a feature that needs one needs a fixed-window `snapshot` twin first. Each instrument row of the sampler table carries the result as `ta_ohlcv.<feature>_rank` and `ta_ohlcv.<feature>_z`. This run reads the lake data that `nqlake mmap` writes from `plugins/adapters/nqlake_ohlcv/mmap.sql`:
+`ta_ohlcv` exports a cross that ranks and z-scores its 8 `snapshot` features across instruments. Its `delta` features `ret`, `gap`, `rv` and `gk` get no cross-section; a feature that needs one needs a fixed-window `snapshot` twin first. Each instrument row of the sampler table carries the result as `ta_ohlcv.<feature>_rank` and `ta_ohlcv.<feature>_z`. This run reads the lake data that `nqlake export` writes from `plugins/adapters/nqlake_ohlcv/mmap.sql`:
 
 ```bash
 build/nqhpc run --adapter build/plugins/adapters/nqlake_ohlcv.so \
