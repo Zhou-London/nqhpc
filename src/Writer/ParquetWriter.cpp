@@ -1,6 +1,5 @@
 #include <Writer/ParquetWriter.h>
 
-#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -58,7 +57,6 @@ struct ParquetWriter::Table {
     std::filesystem::path path;
     std::shared_ptr<arrow::Schema> schema;
     std::unique_ptr<parquet::arrow::FileWriter> writer;
-    arrow::Int64Builder instrument_id;
     arrow::StringBuilder symbol;
     arrow::Int64Builder ts;
     arrow::Date32Builder date;
@@ -71,7 +69,6 @@ struct ParquetWriter::Table {
         : path(std::move(p)),
           schema(std::move(s)),
           writer(OpenWriter(path, *schema, row_group_rows)),
-          instrument_id(arrow::default_memory_pool()),
           ts(arrow::default_memory_pool()),
           date(arrow::default_memory_pool()) {
         columns.resize(ncol);
@@ -79,13 +76,12 @@ struct ParquetWriter::Table {
 };
 
 ParquetWriter::ParquetWriter(const FeatureCatalog& catalog, const std::filesystem::path& dir, ParquetOptions options)
-    : options_(options), instruments_path_(dir / "instruments.parquet") {
+    : options_(options) {
     if (options_.row_group_rows <= 0) throw std::invalid_argument("row_group_rows must be positive");
     std::filesystem::create_directories(dir);
     for (std::size_t t = 0; t < catalog.TableCount(); ++t) {
         const TableSchema table = catalog.Table(t);
         arrow::FieldVector fields;
-        fields.push_back(arrow::field("instrument_id", arrow::int64(), false));
         fields.push_back(arrow::field("symbol", arrow::utf8(), false));
         fields.push_back(arrow::field("ts", arrow::int64(), false));
         fields.push_back(arrow::field("date", arrow::date32(), false));
@@ -108,18 +104,18 @@ std::uint64_t ParquetWriter::Rows(std::size_t table) const noexcept { return tab
 
 std::vector<std::filesystem::path> ParquetWriter::Files() const {
     std::vector<std::filesystem::path> out;
+    out.reserve(tables_.size());
     for (const auto& t : tables_) out.push_back(t->path);
-    if (instruments_written_) out.push_back(instruments_path_);
     return out;
 }
 
-void ParquetWriter::Register(Slot slot, const Instrument& instrument) {
+void ParquetWriter::Register(Slot slot, std::string symbol) {
     if (closed_) throw std::logic_error("ParquetWriter::Register after Close");
     if (slot.value() != slots_.size()) {
         throw std::invalid_argument("slot " + std::to_string(slot.value()) + " registered out of order (expected " +
                                     std::to_string(slots_.size()) + ")");
     }
-    slots_.emplace_back(instrument);
+    slots_.emplace_back(std::move(symbol));
 }
 
 void ParquetWriter::Write(const FeatureBlock& block) {
@@ -138,11 +134,8 @@ void ParquetWriter::Write(const FeatureBlock& block) {
         }
     }
     const auto n = static_cast<std::int64_t>(nrow);
-    Check(t.instrument_id.Reserve(n), t.path);
     for (const Slot slot : block.slots) {
-        const Instrument& inst = slots_[slot];
-        t.instrument_id.UnsafeAppend(inst.id);
-        Check(t.symbol.Append(inst.symbol), t.path);
+        Check(t.symbol.Append(slots_[slot]), t.path);
     }
     Check(t.ts.Reserve(n), t.path);
     for (std::int64_t i = 0; i < n; ++i) t.ts.UnsafeAppend(block.ts);
@@ -159,8 +152,7 @@ void ParquetWriter::Write(const FeatureBlock& block) {
 void ParquetWriter::Flush(Table& t) {
     if (t.pending == 0) return;
     arrow::ArrayVector arrays;
-    arrays.reserve(4 + t.columns.size());
-    arrays.push_back(Unwrap(t.instrument_id.Finish(), t.path));
+    arrays.reserve(3 + t.columns.size());
     arrays.push_back(Unwrap(t.symbol.Finish(), t.path));
     arrays.push_back(Unwrap(t.ts.Finish(), t.path));
     arrays.push_back(Unwrap(t.date.Finish(), t.path));
@@ -173,41 +165,6 @@ void ParquetWriter::Flush(Table& t) {
     t.pending = 0;
 }
 
-void ParquetWriter::WriteInstruments() {
-    std::vector<const Instrument*> by_id;
-    by_id.reserve(slots_.size());
-    for (const Instrument& instrument : slots_) by_id.push_back(&instrument);
-    std::ranges::sort(by_id, {}, &Instrument::id);
-
-    const auto schema = arrow::schema({
-        arrow::field("instrument_id", arrow::int64(), false),
-        arrow::field("symbol", arrow::utf8(), false),
-        arrow::field("tick_size", arrow::int64(), false),
-        arrow::field("lot_size", arrow::int64(), false),
-    });
-    arrow::Int64Builder ids;
-    arrow::StringBuilder symbols;
-    arrow::Int64Builder ticks;
-    arrow::Int64Builder lots;
-    for (const Instrument* i : by_id) {
-        Check(ids.Append(i->id), instruments_path_);
-        Check(symbols.Append(i->symbol), instruments_path_);
-        Check(ticks.Append(i->tick_size), instruments_path_);
-        Check(lots.Append(i->lot_size), instruments_path_);
-    }
-    arrow::ArrayVector arrays;
-    arrays.push_back(Unwrap(ids.Finish(), instruments_path_));
-    arrays.push_back(Unwrap(symbols.Finish(), instruments_path_));
-    arrays.push_back(Unwrap(ticks.Finish(), instruments_path_));
-    arrays.push_back(Unwrap(lots.Finish(), instruments_path_));
-    const auto batch = arrow::RecordBatch::Make(schema, static_cast<std::int64_t>(by_id.size()), std::move(arrays));
-
-    auto writer = OpenWriter(instruments_path_, *schema, options_.row_group_rows);
-    Check(writer->WriteRecordBatch(*batch), instruments_path_);
-    Check(writer->Close(), instruments_path_);
-    instruments_written_ = true;
-}
-
 void ParquetWriter::Close() {
     if (closed_) return;
     closed_ = true;
@@ -215,7 +172,6 @@ void ParquetWriter::Close() {
         Flush(*t);
         Check(t->writer->Close(), t->path);
     }
-    WriteInstruments();
 }
 
 }  // namespace nq

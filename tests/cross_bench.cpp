@@ -9,9 +9,9 @@
 #include <vector>
 
 #include <PipelineTable.h>
+#include <SymbolTable.h>
 
 #include "support.hpp"
-#include "test_secmaster.hpp"
 
 using namespace nqtest;
 
@@ -20,7 +20,7 @@ namespace {
 constexpr std::int64_t kMs = 1'000'000;
 
 struct CountingSink : nq::RowSink {
-    void Register(nq::Slot, const nq::Instrument&) override {}
+    void Register(nq::Slot, std::string) override {}
     void Push(nq::FeatureBlock block) override {
         rows += block.slots.size();
         ++blocks;
@@ -91,19 +91,18 @@ struct Feed {
     std::uint64_t bars = 0;
 };
 
-Feed MakeFeed(std::uint32_t instruments, std::size_t count, std::int64_t per_ms) {
+Feed MakeFeed(std::uint32_t symbols, std::size_t count, std::int64_t per_ms) {
     Feed feed;
-    for (std::uint32_t i = 0; i < instruments; ++i) {
-        const std::int64_t id = static_cast<std::int64_t>(i) + 1;
-        feed.seed.push_back(Add(1, id, 1, NQ_BID, P(100.0), Q(1)));
-        feed.seed.push_back(Add(1, id, 2, NQ_ASK, P(101.0), Q(1)));
+    for (std::uint32_t i = 0; i < symbols; ++i) {
+        feed.seed.push_back(Add(1, i, 1, NQ_BID, P(100.0), Q(1)));
+        feed.seed.push_back(Add(1, i, 2, NQ_ASK, P(101.0), Q(1)));
     }
     std::mt19937_64 rng(7);
     const std::int64_t step = kMs / per_ms;
     for (std::size_t i = 0; i < count; ++i) {
-        const auto id = static_cast<std::int64_t>(rng() % instruments) + 1;
+        const auto idx = static_cast<std::uint32_t>(rng() % symbols);
         const double price = 99.0 + static_cast<double>(rng() % 100) / 100.0;
-        feed.events.push_back(Modify(kMs + static_cast<std::int64_t>(i) * step, id, 1, P(price), Q(1)));
+        feed.events.push_back(Modify(kMs + static_cast<std::int64_t>(i) * step, idx, 1, P(price), Q(1)));
     }
     feed.bars = count / static_cast<std::size_t>(per_ms);
     return feed;
@@ -119,13 +118,13 @@ void LoadMbo(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "f
 void LoadCrossPlugin(nq::FeatureCatalog& c) { c.LoadPlugin(NQ_CROSS_TEST_FEATURES_PATH, "c"); }
 
 template <class Configure>
-Result Run(const Feed& feed, const nq::SecMaster& sec_master, Configure&& configure) {
+Result Run(const Feed& feed, const nq::SymbolTable& symbols, Configure&& configure) {
     Result best;
     for (int rep = 0; rep < 3; ++rep) {
         nq::FeatureCatalog catalog;
         configure(catalog);
         CountingSink sink;
-        nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 8}, &sink);
+        nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 8}, &sink);
         for (const nq_mbo& m : feed.seed) table.Apply(m);
 
         const auto t0 = std::chrono::steady_clock::now();
@@ -148,49 +147,50 @@ void Print(const char* name, const Result& r, const Result& base, const Feed& fe
 }  // namespace
 
 int main(int argc, char** argv) {
-    const auto instruments = static_cast<std::uint32_t>(argc > 1 ? std::atoi(argv[1]) : 5000);
+    const auto count_symbols = static_cast<std::uint32_t>(argc > 1 ? std::atoi(argv[1]) : 5000);
     const std::size_t count = argc > 2 ? static_cast<std::size_t>(std::atoll(argv[2])) : 2'000'000;
     const std::int64_t per_ms = argc > 3 ? std::atoll(argv[3]) : 200;
 
-    const nq::SecMaster sec_master = MakeSequentialSecMaster(instruments, "B", 1);
-    const Feed feed = MakeFeed(instruments, count, per_ms);
-    std::printf("instruments=%u events=%zu events_per_ms=%lld bars=%llu (1ms bars)\n", instruments, count,
+    nq::SymbolTable symbols;
+    for (std::uint32_t i = 0; i < count_symbols; ++i) symbols.ToIndex("B" + std::to_string(i));
+    const Feed feed = MakeFeed(count_symbols, count, per_ms);
+    std::printf("symbols=%u events=%zu events_per_ms=%lld bars=%llu (1ms bars)\n", count_symbols, count,
                 static_cast<long long>(per_ms), static_cast<unsigned long long>(feed.bars));
 
-    const Result base = Run(feed, sec_master, LoadMbo);
+    const Result base = Run(feed, symbols, LoadMbo);
     Print("no sampler", base, base, feed);
-    Print("row sampler 1ms", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("row sampler 1ms", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddSampler(nq::SamplerSpec::Time("s", kMs).Columns({"f.mid"}));
           }), base, feed);
-    Print("row sampler 1ms fill", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("row sampler 1ms fill", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddSampler(nq::SamplerSpec::Time("s", kMs, true).Columns({"f.mid"}));
           }), base, feed);
-    Print("cross noop", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("cross noop", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddCross(Cross<Noop>(kMs, false));
           }), base, feed);
-    Print("cross zscore", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("cross zscore", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddCross(Cross<ZScore>(kMs, false));
           }), base, feed);
-    Print("cross zscore fill", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("cross zscore fill", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddCross(Cross<ZScore>(kMs, true));
           }), base, feed);
-    Print("cross rank", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("cross rank", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadMbo(c);
               c.AddCross(Cross<Rank>(kMs, false));
           }), base, feed);
 
-    const Result plugin_base = Run(feed, sec_master, LoadCrossPlugin);
+    const Result plugin_base = Run(feed, symbols, LoadCrossPlugin);
     Print("plugin, no cross", plugin_base, plugin_base, feed);
-    Print("plugin cross mean+z+rank", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("plugin cross mean+z+rank", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadCrossPlugin(c);
               c.AddCross("x", "c", kMs);
           }), plugin_base, feed);
-    Print("plugin cross, fill", Run(feed, sec_master, [](nq::FeatureCatalog& c) {
+    Print("plugin cross, fill", Run(feed, symbols, [](nq::FeatureCatalog& c) {
               LoadCrossPlugin(c);
               c.AddCross("x", "c", kMs, true);
           }), plugin_base, feed);

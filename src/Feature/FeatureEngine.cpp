@@ -4,17 +4,17 @@
 
 namespace nq {
 
-FeatureEngine::FeatureEngine(const FeatureCatalog& catalog, Slot slot, Instrument spec, RowSink* sink,
+FeatureEngine::FeatureEngine(const FeatureCatalog& catalog, Slot slot, std::string symbol, RowSink* sink,
                              const nq_book_view* book)
-    : book_(book), spec_(std::move(spec)) {
+    : book_(book), symbol_(std::move(symbol)) {
     instances_.reserve(catalog.Plugins().size());
     for (const LoadedPlugin& p : catalog.Plugins()) {
         ParamsBuilder pb = ScaledParams(p.params);
-        pb.InstrumentId(spec_.id).Symbol(spec_.symbol).TickSize(spec_.tick_size).LotSize(spec_.lot_size);
+        pb.Symbol(symbol_);
         values_.resize(values_.size() + p.library.Schema().ncol, 0.0);
         instances_.push_back(p.library.Create(*pb.Build()));
     }
-    if (sink) sink->Register(slot, spec_);
+    if (sink) sink->Register(slot, symbol_);
     samplers_.reserve(catalog.Samplers().size());
     for (std::size_t i = 0; i < catalog.Samplers().size(); ++i) {
         const auto& t = catalog.Samplers()[i];

@@ -6,9 +6,9 @@
 #include <KeyValues.h>
 #include <PipelineTable.h>
 #include <Session.h>
+#include <SymbolTable.h>
 
 #include "support.hpp"
-#include "test_secmaster.hpp"
 
 using namespace nqtest;
 
@@ -26,28 +26,30 @@ static int TestWarmupReachesFeaturesWithoutSampling() {
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec, true));
 
-    const nq::SecMaster sec_master = MakeTwoInstruments();
-    nq::PipelineTable<nq_mbo> table(catalog, sec_master);
-    table.Warmup(Ohlcv(Sec(-7200), 1, 100, 102, 99, 101, 5));
-    table.Warmup(Ohlcv(Sec(-7200), 2, 50, 51, 49, 50.5, 8));
-    table.Warmup(Ohlcv(Sec(-3600), 1, 101, 104, 100, 103, 7));
+    nq::SymbolTable symbols;
+    const std::uint32_t aaa = symbols.ToIndex("AAA");
+    const std::uint32_t bbb = symbols.ToIndex("BBB");
+    nq::PipelineTable<nq_mbo> table(catalog, symbols);
+    table.Warmup(Ohlcv(Sec(-7200), aaa, 100, 102, 99, 101, 5));
+    table.Warmup(Ohlcv(Sec(-7200), bbb, 50, 51, 49, 50.5, 8));
+    table.Warmup(Ohlcv(Sec(-3600), aaa, 101, 104, 100, 103, 7));
     table.FinishWarmup();
 
-    CHECK(table.Stats().warmup_bars == 3 && table.Stats().events == 0 && table.InstrumentCount() == 2);
-    const nq::RowBuffer& each = table.Find(1)->Engine().GetSampler(0).Rows();
-    const nq::RowBuffer& seconds = table.Find(1)->Engine().GetSampler(1).Rows();
+    CHECK(table.Stats().warmup_bars == 3 && table.Stats().events == 0 && table.SymbolCount() == 2);
+    const nq::RowBuffer& each = table.Find(aaa)->Engine().GetSampler(0).Rows();
+    const nq::RowBuffer& seconds = table.Find(aaa)->Engine().GetSampler(1).Rows();
     CHECK(each.Empty() && seconds.Empty());
 
-    table.Apply(Add(Sec(0.1), 1, 1, NQ_ASK, P(100.7), Q(3)));
-    table.Apply(Trade(Sec(0.5), 1, 1, NQ_ASK, P(100.7), Q(2)));
-    table.Apply(Add(Sec(1.2), 2, 2, NQ_BID, P(50), Q(1)));
+    table.Apply(Add(Sec(0.1), aaa, 1, NQ_ASK, P(100.7), Q(3)));
+    table.Apply(Trade(Sec(0.5), aaa, 1, NQ_ASK, P(100.7), Q(2)));
+    table.Apply(Add(Sec(1.2), bbb, 2, NQ_BID, P(50), Q(1)));
     table.Close();
 
     CHECK(each.RowCount() == 2);
     CHECK(RowIs(each, 0, Sec(0.1), {.bars = 2, .close = 103, .volume = 0}));
     CHECK(RowIs(each, 1, Sec(0.5), {.bars = 2, .close = 103, .volume = 2}));
     CHECK(seconds.RowCount() == 2 && RowIs(seconds, 0, Sec(1), {.bars = 2, .close = 103, .volume = 2}));
-    CHECK(RowIs(table.Find(2)->Engine().GetSampler(0).Rows(), 0, Sec(1.2), {.bars = 1, .close = 50.5, .volume = 0}));
+    CHECK(RowIs(table.Find(bbb)->Engine().GetSampler(0).Rows(), 0, Sec(1.2), {.bars = 1, .close = 50.5, .volume = 0}));
     CHECK(table.Stats().events == 3 && table.Stats().first_ts == Sec(0.1));
     return 0;
 }
@@ -57,50 +59,41 @@ static int TestSessionWarmsUpBeforeTheFeed() {
     catalog.LoadPlugin(NQ_WARMUP_FEATURES_PATH, "w");
     catalog.AddSampler(nq::SamplerSpec::Events("each", 1));
 
-    const nq::SecMaster sec_master = MakeSyntheticSecMaster(2);
     nq::host::AdapterPlugin adapter(NQ_SYNTHETIC_ADAPTER_PATH);
-    nq::ParamsBuilder pb = nq::ScaledParams({{"count", "4"}, {"instruments", "2"}, {"warmup", "3"}});
-    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
+    nq::ParamsBuilder pb = nq::ScaledParams({{"count", "4"}, {"symbols", "2"}, {"warmup", "3"}});
+    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{false};
     const nq::RunResult result = session.Run(stop);
 
     CHECK(result.consumed == 4 && result.adapter_status == 0 && !result.interrupted);
     CHECK(session.Pipelines().Stats().warmup_bars == 3 && session.Pipelines().Stats().events == 4);
-    const nq::RowBuffer& first = session.Pipelines().Find(1)->Engine().GetSampler(0).Rows();
-    const nq::RowBuffer& second = session.Pipelines().Find(2)->Engine().GetSampler(0).Rows();
+    const nq::RowBuffer& first = session.Pipelines().Find(0)->Engine().GetSampler(0).Rows();
+    const nq::RowBuffer& second = session.Pipelines().Find(1)->Engine().GetSampler(0).Rows();
     CHECK(first.RowCount() == 2 && RowIs(first, 0, 1, {.bars = 2, .close = 103, .volume = 0}));
     CHECK(second.RowCount() == 2 && RowIs(second, 0, 2, {.bars = 1, .close = 102, .volume = 0}));
     return 0;
 }
 
-static nq::SecMaster MakeFlakySecMaster() {
-    TestSecMasterBuilder b("FLK");
-    b.AddInstrument("FLAKY", kEpochDay, 1);
-    return b.Build();
-}
-
 static int TestWarmupErrorEndsTheRun() {
     nq::FeatureCatalog catalog;
-    const nq::SecMaster sec_master = MakeFlakySecMaster();
     nq::host::AdapterPlugin adapter(NQ_FLAKY_WARMUP_ADAPTER_PATH);
     nq::ParamsBuilder pb;
-    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{false};
     const nq::RunResult result = session.Run(stop);
 
     CHECK(result.adapter_status == NQ_NEXT_ERROR && result.consumed == 0 && !result.interrupted);
     CHECK(session.Pipelines().Stats().warmup_bars == 1);
-    CHECK(session.Pipelines().Find(1)->Engine().GetInstrument().symbol == "FLAKY");
+    CHECK(session.Pipelines().Find(0)->Engine().Symbol() == "FLAKY");
     return 0;
 }
 
 static int TestStopInterruptsStalledWarmup() {
     nq::FeatureCatalog catalog;
-    const nq::SecMaster sec_master = MakeFlakySecMaster();
     nq::host::AdapterPlugin adapter(NQ_FLAKY_WARMUP_ADAPTER_PATH);
     nq::ParamsBuilder pb;
     pb.Set("stall", "true");
-    nq::Session<nq_mbo> session(catalog, sec_master, adapter, *pb.Build(), nullptr, 8);
+    nq::Session<nq_mbo> session(catalog, adapter, *pb.Build(), nullptr, 8);
     std::atomic<bool> stop{true};
     const nq::RunResult result = session.Run(stop);
 

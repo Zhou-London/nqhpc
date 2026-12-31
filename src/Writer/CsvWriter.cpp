@@ -27,13 +27,13 @@ public:
     CsvTable(const std::filesystem::path& path, const std::vector<std::string>& columns)
         : file_(std::fopen(path.string().c_str(), "w"), &std::fclose) {
         if (!file_) throw std::runtime_error("cannot create " + path.string());
-        std::fprintf(file_.get(), "instrument_id,symbol,ts");
+        std::fprintf(file_.get(), "symbol,ts");
         for (const auto& c : columns) std::fprintf(file_.get(), ",%s", CsvString(c).c_str());
         EndRow();
     }
 
-    void BeginRow(std::int64_t instrument_id, const std::string& symbol, std::int64_t ts) {
-        std::fprintf(file_.get(), "%" PRId64 ",%s,%" PRId64, instrument_id, symbol.c_str(), ts);
+    void BeginRow(const std::string& symbol, std::int64_t ts) {
+        std::fprintf(file_.get(), "%s,%" PRId64, symbol.c_str(), ts);
     }
     void Value(double v) { std::fprintf(file_.get(), ",%.17g", v); }
     void EndRow() { std::fputc('\n', file_.get()); }
@@ -54,12 +54,11 @@ std::vector<std::filesystem::path> WriteCsv(const PipelineTable<Record>& table, 
         const std::filesystem::path path = dir / (t.spec.name + ".csv");
         CsvTable csv(path, t.names);
 
-        table.ForEachInstrument([&](const auto& e) {
-            const Instrument& spec = e.pipeline->Engine().GetInstrument();
-            const std::string symbol = CsvString(spec.symbol);
+        table.ForEachSymbol([&](const auto& e) {
+            const std::string symbol = CsvString(e.pipeline->Engine().Symbol());
             const RowBuffer& rows = e.pipeline->Engine().GetSampler(si).Rows();
             for (std::size_t r = 0; r < rows.RowCount(); ++r) {
-                csv.BeginRow(spec.id, symbol, rows.Ts(r));
+                csv.BeginRow(symbol, rows.Ts(r));
                 for (const double v : rows.Row(r)) csv.Value(v);
                 csv.EndRow();
             }
@@ -76,8 +75,8 @@ std::vector<std::filesystem::path> WriteCsv(const PipelineTable<Record>& table, 
         for (const FeatureBlock& block : table.Crosses()[ci].Blocks()) {
             const std::size_t nrow = block.slots.size();
             for (std::size_t r = 0; r < nrow; ++r) {
-                const Instrument& spec = table.SlotAt(block.slots[r]).pipeline->Engine().GetInstrument();
-                csv.BeginRow(spec.id, CsvString(spec.symbol), block.ts);
+                const std::string& symbol = table.SlotAt(block.slots[r]).pipeline->Engine().Symbol();
+                csv.BeginRow(CsvString(symbol), block.ts);
                 for (std::size_t c = 0; c < t.names.size(); ++c) csv.Value(block.values[c * nrow + r]);
                 csv.EndRow();
             }

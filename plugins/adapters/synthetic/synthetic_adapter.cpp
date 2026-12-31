@@ -15,21 +15,23 @@ public:
     static constexpr nq::Provides kProvides = nq::Provides::MBO;
     static constexpr std::int64_t kNever = std::numeric_limits<std::int64_t>::max();
 
-    explicit Synthetic(const nq::Params& p, nq::InstrumentLookup lookup)
+    explicit Synthetic(const nq::Params& p, nq::SymbolIndex symbols)
         : end_after_(p.GetBool("endless", false) ? kNever : p.RequireInt("count")),
           again_every_(p.GetInt("again_every", 0)),
           fail_after_(p.GetInt("fail_after", kNever)),
           warmup_bars_(p.GetInt("warmup", 0)),
           start_ts_(p.GetInt("start_ts", 0)),
           price_scale_(p.PriceScale()) {
-        const std::int64_t requested = p.GetInt("instruments", 1);
-        if (requested < 1) Fail("instruments must be at least 1");
-        ids_.reserve(static_cast<std::size_t>(requested));
+        if (!symbols) Fail("symbol index is required");
+        const std::int64_t requested = p.GetInt("symbols", 1);
+        if (requested < 1) Fail("symbols must be at least 1");
+        indices_.reserve(static_cast<std::size_t>(requested));
         for (std::int64_t i = 0; i < requested; ++i) {
             const std::string sym = "SYN" + std::to_string(i + 1);
-            if (const std::int64_t id = lookup.Find(sym.c_str(), start_ts_); id != 0) ids_.push_back(id);
+            const std::uint32_t index = symbols.ToIndex(sym.c_str());
+            if (index == NQ_INVALID_INDEX) Fail("failed to index symbol " + sym);
+            indices_.push_back(index);
         }
-        if (ids_.empty()) Fail("no SYN instruments resolved in security master");
     }
 
     nq::Next Next(nq::Mbo& m) {
@@ -41,7 +43,7 @@ public:
         m.id = static_cast<std::uint64_t>(i + 1);
         m.price = 1000 + i;
         m.qty = 1;
-        m.instrument = ids_[static_cast<std::size_t>(i) % ids_.size()];
+        m.symbol_index = indices_[static_cast<std::size_t>(i) % indices_.size()];
         m.side = i % 2 ? nq::Side::Ask : nq::Side::Bid;
         m.action = nq::Action::Add;
         return nq::Next::Event;
@@ -56,13 +58,13 @@ public:
         out.low = out.open - price_scale_;
         out.close = out.open + price_scale_;
         out.volume = 1.0;
-        out.instrument = ids_[static_cast<std::size_t>(i) % ids_.size()];
+        out.symbol_index = indices_[static_cast<std::size_t>(i) % indices_.size()];
         return nq::Next::Event;
     }
 
 private:
-    [[noreturn]] static void Fail(const char* reason) {
-        std::fprintf(stderr, "%s: %s\n", kName, reason);
+    [[noreturn]] static void Fail(const std::string& reason) {
+        std::fprintf(stderr, "%s: %s\n", kName, reason.c_str());
         throw std::runtime_error(reason);
     }
 
@@ -75,7 +77,7 @@ private:
     std::int64_t warmed_ = 0;
     std::int64_t next_ = 0;
     std::int64_t calls_ = 0;
-    std::vector<std::int64_t> ids_;
+    std::vector<std::uint32_t> indices_;
 };
 
 }  // namespace nq_synthetic

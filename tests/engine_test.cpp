@@ -52,7 +52,7 @@ static int TestPipeline() {
     CHECK(Throws<std::invalid_argument>([&] { catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec)); }));
     CHECK(Throws<std::logic_error>([&] { catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "late"); }));
 
-    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
+    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, "TEST");
     nq::FeatureEngine& eng = pipe.Engine();
     CHECK(eng.SamplerCount() == 4);
     nq::Sampler& bars = eng.GetSampler(0);
@@ -115,7 +115,7 @@ static int TestClearMidBar() {
     nq::FeatureCatalog catalog;
     catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec).Columns({"test.buy_vol", "test.trades"}));
-    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
+    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, "TEST");
     const nq::RowBuffer& rows = pipe.Engine().GetSampler(0).Rows();
 
     Step(pipe, Add(Sec(0.1), 0, 1, NQ_ASK, P(100.70), Q(5)));
@@ -136,7 +136,7 @@ static int TestClearIgnoredByPlugin() {
     nq::FeatureCatalog catalog;
     catalog.LoadPlugin(NQ_IGNORE_RESET_FEATURES_PATH, "test");
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
-    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, nq::Instrument{1, "TEST", 1, 1});
+    nq::Pipeline<nq_mbo> pipe(catalog, nq::Slot{0}, "TEST");
     const nq::RowBuffer& rows = pipe.Engine().GetSampler(0).Rows();
     const double lot = static_cast<double>(Q(1));
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <utility>
 
 #include <nq/abi.h>
@@ -28,11 +29,11 @@ class Pipeline;
 template <>
 class Pipeline<nq_mbo> {
 public:
-    Pipeline(const FeatureCatalog& catalog, Slot slot, Instrument spec, PipelineOptions<nq_mbo> options = {},
+    Pipeline(const FeatureCatalog& catalog, Slot slot, std::string symbol, PipelineOptions<nq_mbo> options = {},
              RowSink* sink = nullptr)
         : book_(options.expected_orders),
           view_(MakeBookView(book_)),
-          engine_(catalog, slot, std::move(spec), sink, &view_) {}
+          engine_(catalog, slot, std::move(symbol), sink, &view_) {}
 
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
@@ -54,9 +55,9 @@ private:
 template <>
 class Pipeline<nq_ohlcv> {
 public:
-    Pipeline(const FeatureCatalog& catalog, Slot slot, Instrument spec, PipelineOptions<nq_ohlcv> = {},
+    Pipeline(const FeatureCatalog& catalog, Slot slot, std::string symbol, PipelineOptions<nq_ohlcv> = {},
              RowSink* sink = nullptr)
-        : engine_(catalog, slot, std::move(spec), sink) {}
+        : engine_(catalog, slot, std::move(symbol), sink) {}
 
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;

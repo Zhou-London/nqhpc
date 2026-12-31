@@ -14,7 +14,7 @@
 #include <Defaults.h>
 #include <Feature/FeatureCatalog.h>
 #include <PipelineTable.h>
-#include <SecMaster.h>
+#include <SymbolTable.h>
 #include <Writer/ParquetWriter.h>
 #include <Writer/WriterEngine.h>
 
@@ -37,9 +37,8 @@ struct RunResult {
 template <class Record>
 class Session {
 public:
-    Session(const FeatureCatalog& catalog, const SecMaster& sec_master, const host::AdapterPlugin& adapter,
-            const nq_params& adapter_params, std::unique_ptr<ParquetWriter> writer = nullptr,
-            std::size_t queue_capacity = defaults::kQueueCapacity);
+    Session(const FeatureCatalog& catalog, const host::AdapterPlugin& adapter, const nq_params& adapter_params,
+            std::unique_ptr<ParquetWriter> writer = nullptr, std::size_t queue_capacity = defaults::kQueueCapacity);
 
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -50,7 +49,8 @@ public:
     const WriterEngine* Writer() const noexcept { return writer_ ? &*writer_ : nullptr; }
 
 private:
-    nq_instrument_lookup lookup_;
+    SymbolTable symbols_;
+    nq_symbol_index symbol_index_;
     AdapterEngine<Record> adapter_;
     std::optional<WriterEngine> writer_;
     PipelineTable<Record> table_;

@@ -15,8 +15,9 @@
 #include <nq/adapter_host.hpp>
 #include <nq/params.hpp>
 
+#include <SymbolTable.h>
+
 #include "support.hpp"
-#include "test_secmaster.hpp"
 
 using namespace nqtest;
 namespace fs = std::filesystem;
@@ -67,42 +68,33 @@ void WriteLake(const fs::path& file, const std::vector<Bar>& bars) {
 
 std::int64_t L(double price) { return Scaled(price, kLakeScale); }
 
-nq::SecMaster DefaultSecMaster() {
-    TestSecMasterBuilder b("XNAS");
-    b.AddInstrument("SYM7", kEpochDay, 7);
-    b.AddInstrument("SYM8", kEpochDay, 8);
-    return b.Build();
-}
-
 }  // namespace
 
 struct Emitted {
     std::vector<nq_ohlcv> warmup;
     std::vector<nq_ohlcv> live;
+    std::vector<std::string> symbols;
 };
 
-static std::optional<Emitted> RunAdapterWith(const nq::SecMaster& sec_master, const std::vector<Bar>& lake_bars,
-                                             nq::ParamsBuilder pb = {}) {
+static std::optional<Emitted> RunAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
     const fs::path home = fs::temp_directory_path() / ("nqlake_ohlcv_test_" + std::to_string(::getpid()));
     WriteLake(home / ".nqlake" / "mmap.arrow", lake_bars);
     ::setenv("HOME", home.c_str(), 1);
     nq::host::AdapterPlugin plugin(NQ_LAKE_OHLCV_ADAPTER_PATH);
-    const nq_instrument_lookup lookup = sec_master.LookupView();
+    nq::SymbolTable symbols;
+    const nq_symbol_index view = symbols.View();
     std::optional<Emitted> got;
     try {
-        auto adapter = plugin.Create(*pb.Build(), &lookup);
+        auto adapter = plugin.Create(*pb.Build(), &view);
         got.emplace();
         nq_ohlcv bar{};
         while (adapter.Warmup(bar) == NQ_NEXT_EVENT) got->warmup.push_back(bar);
         while (adapter.Next(bar) == NQ_NEXT_EVENT) got->live.push_back(bar);
+        for (std::uint32_t i = 0; i < symbols.Size(); ++i) got->symbols.push_back(*symbols.Symbol(i));
     } catch (const nq::host::PluginInitError&) {
     }
     fs::remove_all(home);
     return got;
-}
-
-static std::optional<Emitted> RunAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
-    return RunAdapterWith(DefaultSecMaster(), lake_bars, std::move(pb));
 }
 
 static std::vector<nq_ohlcv> BarsEmittedByAdapter(const std::vector<Bar>& lake_bars, nq::ParamsBuilder pb = {}) {
@@ -120,18 +112,20 @@ static std::vector<std::int64_t> Times(const std::vector<nq_ohlcv>& bars) {
 }
 
 static int TestSkipsInvalidBars() {
-    const auto got = BarsEmittedByAdapter({
+    const auto got = RunAdapter({
         {1, L(10), L(11), L(9), L(10.5), 100},
-        {2, kUndefPrice, kUndefPrice, kUndefPrice, kUndefPrice, 1},
+        {2, kUndefPrice, kUndefPrice, kUndefPrice, kUndefPrice, 1, "BAD"},
         {3, L(10), L(11), L(9), -L(1), 5},
         {4, L(10), L(9), L(11), L(10), 5},
         {5, L(12), L(11), L(9), L(10), 5},
         {6, L(10), L(11), L(9), L(10), -1},
-        {7, L(10.5), L(12), L(10), L(11), 200},
+        {7, L(10), L(11), L(9), L(10), 10, ""},
+        {8, L(10.5), L(12), L(10), L(11), 200},
     });
-    CHECK(got.size() == 2);
-    CHECK(got[0].ts == 1 && got[0].close == P(10.5) && got[0].instrument == 7 && Near(got[0].volume, 100));
-    CHECK(got[1].ts == 7 && got[1].open == P(10.5) && got[1].high == P(12) && got[1].low == P(10));
+    CHECK(got.has_value() && got->live.size() == 2);
+    CHECK((got->symbols == std::vector<std::string>{"SYM7"}));
+    CHECK(got->live[0].ts == 1 && got->live[0].close == P(10.5) && got->live[0].symbol_index == 0 && Near(got->live[0].volume, 100));
+    CHECK(got->live[1].ts == 8 && got->live[1].open == P(10.5) && got->live[1].high == P(12) && got->live[1].low == P(10));
     return 0;
 }
 
@@ -175,42 +169,13 @@ static int TestDisagreeingFarBarsRestartRun() {
     return 0;
 }
 
-static int TestInstrumentsAreIndependent() {
-    const auto got = BarsEmittedByAdapter({Flat(1, 100, "SYM7"), Flat(2, 1, "SYM8"), Flat(3, 101, "SYM7"), Flat(4, 1.01, "SYM8")});
-    CHECK((Times(got) == std::vector<std::int64_t>{1, 2, 3, 4}));
-    CHECK(got[0].instrument == 7 && got[1].instrument == 8);
-    return 0;
-}
-
-static int TestSkipsUnknownSymbolsAndResolvesPointInTime() {
-    TestSecMasterBuilder b("XNAS");
-    const auto meta = b.AddInstrument("FB", Day(2012, 5, 18), 5'000'000'001LL);
-    b.Rename(meta.listing, "META", Day(2022, 6, 9));
-    const auto goog_a = b.AddInstrument("GOOG", Day(2004, 8, 19), 5'000'000'002LL);
-    b.Rename(goog_a.listing, "GOOGL", Day(2014, 4, 3));
-    const auto goog_c = b.AddInstrument("GOOG", Day(2014, 4, 3), 5'000'000'003LL);
-    const nq::SecMaster sec_master = b.Build();
-
-    const auto got = RunAdapterWith(
-                         sec_master,
-                         {
-                             Flat(DayNs(2014, 4, 2), 1000, "GOOG"),
-                             Flat(DayNs(2014, 4, 2), 99, "UNKNOWN"),
-                             Flat(DayNs(2014, 4, 3), 10, "GOOG"),
-                             Flat(DayNs(2014, 4, 3), 1, "META_"),
-                             Flat(DayNs(2022, 6, 8), 190, "FB"),
-                             Flat(DayNs(2022, 6, 9), 1, "META"),
-                             Flat(DayNs(2022, 6, 9) + kSec, 192, "META"),
-                             Flat(DayNs(2022, 6, 9) + 2 * kSec, 192, "FB"),
-                         })
-                         .value()
-                         .live;
-
-    CHECK(got.size() == 4);
-    CHECK(got[0].instrument == goog_a.instrument_id && got[0].close == P(1000));
-    CHECK(got[1].instrument == goog_c.instrument_id && got[1].close == P(10));
-    CHECK(got[2].instrument == meta.instrument_id && got[2].close == P(190));
-    CHECK(got[3].instrument == meta.instrument_id && got[3].close == P(192));
+static int TestSymbolsAreIndependent() {
+    const auto got = RunAdapter({Flat(1, 100, "SYM7"), Flat(2, 1, "SYM8"), Flat(3, 101, "SYM7"), Flat(4, 1.01, "SYM8")});
+    CHECK(got.has_value());
+    CHECK((Times(got->live) == std::vector<std::int64_t>{1, 2, 3, 4}));
+    CHECK((got->symbols == std::vector<std::string>{"SYM7", "SYM8"}));
+    CHECK(got->live[0].symbol_index == 0 && got->live[1].symbol_index == 1 &&
+          got->live[2].symbol_index == 0 && got->live[3].symbol_index == 1);
     return 0;
 }
 
@@ -244,8 +209,7 @@ int main() {
     if (int r = TestMaxJumpParamLowersLimit()) return r;
     if (int r = TestReanchorsOnThirdAgreeingFarBar()) return r;
     if (int r = TestDisagreeingFarBarsRestartRun()) return r;
-    if (int r = TestInstrumentsAreIndependent()) return r;
-    if (int r = TestSkipsUnknownSymbolsAndResolvesPointInTime()) return r;
+    if (int r = TestSymbolsAreIndependent()) return r;
     std::printf("ok\n");
     return 0;
 }

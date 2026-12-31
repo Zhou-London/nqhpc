@@ -2,13 +2,10 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <nq/db/secmaster/records.h>
 
 #include <Feature/Sampler.h>
 #include <KeyValues.h>
@@ -28,7 +25,6 @@ struct CrossArg {
 };
 
 std::int64_t ParseDuration(std::string_view text);
-std::optional<db::secmaster::day_range> ParseDayRange(std::string_view from, std::string_view until);
 SamplerSpec ParseSamplerSpec(std::string_view text, bool fill_gaps = false);
 CrossArg ParseCrossArg(std::string_view text);
 

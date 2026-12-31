@@ -93,8 +93,8 @@ void PrintBookStats(std::FILE* out, const Orderbook::Stats& s) {
 template <class Record>
 void PrintFeedSummary(std::FILE* out, const PipelineTable<Record>& table, const RunResult& result) {
     const FeedStats& f = table.Stats();
-    std::fprintf(out, "feed  events=%" PRIu64 " instruments=%zu ts_regressions=%" PRIu64 " stalls=%" PRIu64 " warmup_bars=%" PRIu64 " first_ts=%" PRId64 " last_ts=%" PRId64 " adapter_status=%d%s\n",
-                 f.events, table.InstrumentCount(), f.ts_regressions, result.stalls, f.warmup_bars, f.first_ts,
+    std::fprintf(out, "feed  events=%" PRIu64 " symbols=%zu ts_regressions=%" PRIu64 " stalls=%" PRIu64 " warmup_bars=%" PRIu64 " first_ts=%" PRId64 " last_ts=%" PRId64 " adapter_status=%d%s\n",
+                 f.events, table.SymbolCount(), f.ts_regressions, result.stalls, f.warmup_bars, f.first_ts,
                  f.last_ts, result.adapter_status, result.interrupted ? " interrupted" : "");
 
     if (result.writer) {
@@ -104,10 +104,10 @@ void PrintFeedSummary(std::FILE* out, const PipelineTable<Record>& table, const 
 }
 
 template <class Entry>
-void PrintInstrumentSummary(std::FILE* out, const Entry& e) {
-    const Instrument& spec = e.pipeline->Engine().GetInstrument();
-    std::fprintf(out, "  %-6" PRId64 " %-16s events=%" PRIu64 " ts_regressions=%" PRIu64, spec.id,
-                 spec.symbol.c_str(), e.stats.events, e.stats.ts_regressions);
+void PrintSymbolSummary(std::FILE* out, const Entry& e) {
+    const std::string& symbol = e.pipeline->Engine().Symbol();
+    std::fprintf(out, "  %-16s events=%" PRIu64 " ts_regressions=%" PRIu64,
+                 symbol.c_str(), e.stats.events, e.stats.ts_regressions);
 }
 
 }  // namespace
@@ -197,16 +197,16 @@ void PrintFeedReport(std::FILE* out, const PipelineTable<nq_mbo>& table, const R
     PrintFeedSummary(out, table, result);
 
     Orderbook::Stats total;
-    table.ForEachInstrument([&](const auto& e) {
+    table.ForEachSymbol([&](const auto& e) {
         Accumulate(total, e.pipeline->Book().GetStats());
     });
     std::fprintf(out, "book  ");
     PrintBookStats(out, total);
     std::fprintf(out, "\n");
 
-    table.ForEachInstrument([&](const auto& e) {
+    table.ForEachSymbol([&](const auto& e) {
         const Orderbook& book = e.pipeline->Book();
-        PrintInstrumentSummary(out, e);
+        PrintSymbolSummary(out, e);
         std::fprintf(out, " orders=%zu bid_levels=%zu ask_levels=%zu  ", book.OrderCount(), book.BidLevelCount(),
                      book.AskLevelCount());
         PrintBookStats(out, book.GetStats());
@@ -217,8 +217,8 @@ void PrintFeedReport(std::FILE* out, const PipelineTable<nq_mbo>& table, const R
 void PrintFeedReport(std::FILE* out, const PipelineTable<nq_ohlcv>& table, const RunResult& result) {
     PrintFeedSummary(out, table, result);
 
-    table.ForEachInstrument([&](const auto& e) {
-        PrintInstrumentSummary(out, e);
+    table.ForEachSymbol([&](const auto& e) {
+        PrintSymbolSummary(out, e);
         std::fprintf(out, "\n");
     });
 }

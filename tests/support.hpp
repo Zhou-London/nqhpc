@@ -34,36 +34,36 @@ bool Throws(Step&& step) {
     return false;
 }
 
-inline nq_mbo Mbo(std::uint8_t action, std::int64_t ts, std::int64_t instrument, std::uint64_t id, std::uint8_t side,
+inline nq_mbo Mbo(std::uint8_t action, std::int64_t ts, std::uint32_t symbol_index, std::uint64_t id, std::uint8_t side,
                   std::int64_t price, std::int64_t qty) {
-    return nq_mbo{ts, id, price, qty, instrument, side, action};
+    return nq_mbo{ts, id, price, qty, symbol_index, side, action};
 }
 
-inline nq_mbo Add(std::int64_t ts, std::int64_t instrument, std::uint64_t id, std::uint8_t side, std::int64_t price,
+inline nq_mbo Add(std::int64_t ts, std::uint32_t symbol_index, std::uint64_t id, std::uint8_t side, std::int64_t price,
                   std::int64_t qty) {
-    return Mbo(NQ_ADD, ts, instrument, id, side, price, qty);
+    return Mbo(NQ_ADD, ts, symbol_index, id, side, price, qty);
 }
 
-inline nq_mbo Cancel(std::int64_t ts, std::int64_t instrument, std::uint64_t id, std::int64_t qty = 0) {
-    return Mbo(NQ_CANCEL, ts, instrument, id, NQ_BID, 0, qty);
+inline nq_mbo Cancel(std::int64_t ts, std::uint32_t symbol_index, std::uint64_t id, std::int64_t qty = 0) {
+    return Mbo(NQ_CANCEL, ts, symbol_index, id, NQ_BID, 0, qty);
 }
 
-inline nq_mbo Modify(std::int64_t ts, std::int64_t instrument, std::uint64_t id, std::int64_t price, std::int64_t qty) {
-    return Mbo(NQ_MODIFY, ts, instrument, id, NQ_BID, price, qty);
+inline nq_mbo Modify(std::int64_t ts, std::uint32_t symbol_index, std::uint64_t id, std::int64_t price, std::int64_t qty) {
+    return Mbo(NQ_MODIFY, ts, symbol_index, id, NQ_BID, price, qty);
 }
 
-inline nq_mbo Trade(std::int64_t ts, std::int64_t instrument, std::uint64_t maker_id, std::uint8_t maker_side,
+inline nq_mbo Trade(std::int64_t ts, std::uint32_t symbol_index, std::uint64_t maker_id, std::uint8_t maker_side,
                     std::int64_t price, std::int64_t qty) {
-    return Mbo(NQ_TRADE, ts, instrument, maker_id, maker_side, price, qty);
+    return Mbo(NQ_TRADE, ts, symbol_index, maker_id, maker_side, price, qty);
 }
 
-inline nq_mbo Clear(std::int64_t ts, std::int64_t instrument) {
-    return Mbo(NQ_CLEAR, ts, instrument, 0, NQ_BID, 0, 0);
+inline nq_mbo Clear(std::int64_t ts, std::uint32_t symbol_index) {
+    return Mbo(NQ_CLEAR, ts, symbol_index, 0, NQ_BID, 0, 0);
 }
 
-inline nq_ohlcv Ohlcv(std::int64_t ts, std::int64_t instrument, double open, double high, double low, double close,
+inline nq_ohlcv Ohlcv(std::int64_t ts, std::uint32_t symbol_index, double open, double high, double low, double close,
                       double volume) {
-    return nq_ohlcv{ts, P(open), P(high), P(low), P(close), volume, instrument};
+    return nq_ohlcv{ts, P(open), P(high), P(low), P(close), volume, symbol_index};
 }
 
 template <std::size_t N>

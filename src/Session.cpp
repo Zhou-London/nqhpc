@@ -15,13 +15,13 @@ std::optional<WriterEngine> MakeWriter(std::unique_ptr<ParquetWriter> writer, st
 }  // namespace
 
 template <class Record>
-Session<Record>::Session(const FeatureCatalog& catalog, const SecMaster& sec_master,
-                         const host::AdapterPlugin& adapter, const nq_params& adapter_params,
-                         std::unique_ptr<ParquetWriter> writer, std::size_t queue_capacity)
-    : lookup_(sec_master.LookupView()),
-      adapter_(adapter.Create(adapter_params, &lookup_), queue_capacity),
+Session<Record>::Session(const FeatureCatalog& catalog, const host::AdapterPlugin& adapter,
+                         const nq_params& adapter_params, std::unique_ptr<ParquetWriter> writer,
+                         std::size_t queue_capacity)
+    : symbol_index_(symbols_.View()),
+      adapter_(adapter.Create(adapter_params, &symbol_index_), queue_capacity),
       writer_(MakeWriter(std::move(writer), queue_capacity)),
-      table_(catalog, sec_master, {}, writer_ ? &*writer_ : nullptr) {}
+      table_(catalog, symbols_, {}, writer_ ? &*writer_ : nullptr) {}
 
 template <class Record>
 RunResult Session<Record>::Run(const std::atomic<bool>& stop) {

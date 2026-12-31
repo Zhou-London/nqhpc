@@ -25,8 +25,8 @@ WriterEngine::WriterEngine(std::unique_ptr<ParquetWriter> writer, std::size_t qu
       spare_by_table_(SparePools(writer_->TableCount(), queue_capacity)),
       thread_([this](std::stop_token st) { Run(st); }) {}
 
-void WriterEngine::Register(Slot slot, const Instrument& instrument) {
-    Enqueue(SlotRegistration{slot, instrument});
+void WriterEngine::Register(Slot slot, std::string symbol) {
+    Enqueue(SlotRegistration{slot, std::move(symbol)});
 }
 
 void WriterEngine::Push(FeatureBlock block) { Enqueue(std::move(block)); }
@@ -67,8 +67,8 @@ void WriterEngine::Run(std::stop_token st) {
                     written_.fetch_add(block->slots.size(), std::memory_order_relaxed);
                     Recycle(std::move(*block));
                 } else {
-                    const auto& reg = std::get<SlotRegistration>(*message);
-                    writer_->Register(reg.slot, reg.instrument);
+                    auto& reg = std::get<SlotRegistration>(*message);
+                    writer_->Register(reg.slot, std::move(reg.symbol));
                 }
             } catch (const std::exception& e) {
                 error_ = e.what();

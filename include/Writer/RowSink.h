@@ -1,9 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
-
-#include <nq/instrument.hpp>
 
 #include <Slot.h>
 
@@ -19,7 +18,7 @@ struct FeatureBlock {
 class RowSink {
 public:
     virtual ~RowSink() = default;
-    virtual void Register(Slot slot, const Instrument& instrument) = 0;
+    virtual void Register(Slot slot, std::string symbol) = 0;
     virtual void Push(FeatureBlock block) = 0;
     virtual FeatureBlock Acquire(std::uint32_t) { return {}; }
 };

@@ -9,9 +9,9 @@ class FlakyWarmup : public nq::AdapterBase {
 public:
     static constexpr const char* kName = "flaky_warmup";
 
-    explicit FlakyWarmup(const nq::Params& p, nq::InstrumentLookup lookup)
-        : stalls_(p.GetBool("stall", false)), id_(lookup.Find("FLAKY", 0)) {
-        if (id_ == 0) throw std::runtime_error("flaky_warmup: FLAKY not found in security master");
+    explicit FlakyWarmup(const nq::Params& p, nq::SymbolIndex symbols)
+        : stalls_(p.GetBool("stall", false)), symbol_index_(symbols.ToIndex("FLAKY")) {
+        if (symbol_index_ == NQ_INVALID_INDEX) throw std::runtime_error("flaky_warmup: symbol index is required");
     }
 
     nq::Next Warmup(nq::Ohlcv& out) {
@@ -19,7 +19,7 @@ public:
         switch (calls_++) {
             case 0: return nq::Next::Again;
             case 1:
-                out = nq::Ohlcv{-1, 100, 102, 99, 101, 1.0, id_};
+                out = nq::Ohlcv{-1, 100, 102, 99, 101, 1.0, symbol_index_};
                 return nq::Next::Event;
             default: return nq::Next::Error;
         }
@@ -29,7 +29,7 @@ public:
 
 private:
     bool stalls_;
-    std::int64_t id_;
+    std::uint32_t symbol_index_;
     int calls_ = 0;
 };
 

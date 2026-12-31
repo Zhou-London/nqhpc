@@ -7,7 +7,6 @@
 #include <optional>
 #include <vector>
 
-#include <nlib/map.h>
 #include <nlib/single_queue.h>
 #include <nlib/typed_vector.h>
 
@@ -15,8 +14,8 @@
 #include <Feature/CrossStage.h>
 #include <Feature/FeatureCatalog.h>
 #include <Pipeline.h>
-#include <SecMaster.h>
 #include <Slot.h>
+#include <SymbolTable.h>
 
 namespace nq {
 
@@ -46,7 +45,7 @@ public:
         EventStats stats;
     };
 
-    PipelineTable(const FeatureCatalog& catalog, const SecMaster& sec_master,
+    PipelineTable(const FeatureCatalog& catalog, const SymbolTable& symbols,
                   PipelineOptions<Record> options = {}, RowSink* sink = nullptr);
 
     PipelineTable(const PipelineTable&) = delete;
@@ -58,29 +57,31 @@ public:
     std::size_t Consume(nlib::single_queue<Record>& q, std::size_t max = std::numeric_limits<std::size_t>::max());
     void Close();
 
-    std::optional<Slot> FindSlot(std::int64_t instrument_id) const noexcept;
-    Pipeline<Record>* Find(std::int64_t instrument_id) noexcept;
-    const Pipeline<Record>* Find(std::int64_t instrument_id) const noexcept;
+    std::optional<Slot> FindSlot(std::uint32_t symbol_index) const noexcept;
+    Pipeline<Record>* Find(std::uint32_t symbol_index) noexcept;
+    const Pipeline<Record>* Find(std::uint32_t symbol_index) const noexcept;
     const Entry& SlotAt(Slot slot) const noexcept { return slots_[slot]; }
 
     template <class Visit>
-    void ForEachInstrument(Visit&& visit) const {
+    void ForEachSymbol(Visit&& visit) const {
         for (const Entry& entry : slots_) visit(entry);
     }
 
     const std::vector<CrossStage>& Crosses() const noexcept { return crosses_; }
-    std::size_t InstrumentCount() const noexcept { return slots_.size(); }
+    std::size_t SymbolCount() const noexcept { return slots_.size(); }
     const FeatureCatalog& Catalog() const noexcept { return *catalog_; }
     const FeedStats& Stats() const noexcept { return stats_; }
 
 private:
-    Slot Resolve(std::int64_t instrument_id);
+    static constexpr Slot kUnassigned{NQ_INVALID_INDEX};
+
+    Slot Resolve(std::uint32_t symbol_index);
 
     const FeatureCatalog* catalog_;
-    const SecMaster* sec_master_;
+    const SymbolTable* symbols_;
     PipelineOptions<Record> options_;
     RowSink* sink_;
-    nlib::map<std::int64_t, Slot> id_to_slot_;
+    std::vector<Slot> index_to_slot_;
     nlib::typed_vector<Slot, Entry> slots_;
     std::vector<FeatureEngine*> engines_;
     std::vector<CrossStage> crosses_;

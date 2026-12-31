@@ -4,10 +4,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <nlib/typed_vector.h>
-#include <nq/instrument.hpp>
 
 #include <Defaults.h>
 #include <Feature/FeatureCatalog.h>
@@ -28,7 +28,7 @@ public:
     ParquetWriter(const ParquetWriter&) = delete;
     ParquetWriter& operator=(const ParquetWriter&) = delete;
 
-    void Register(Slot slot, const Instrument& instrument);
+    void Register(Slot slot, std::string symbol);
     void Write(const FeatureBlock& block);
     void Close();
 
@@ -42,13 +42,10 @@ private:
     struct Table;
 
     void Flush(Table& t);
-    void WriteInstruments();
 
     ParquetOptions options_;
     std::vector<std::unique_ptr<Table>> tables_;
-    nlib::typed_vector<Slot, Instrument> slots_;
-    std::filesystem::path instruments_path_;
-    bool instruments_written_ = false;
+    nlib::typed_vector<Slot, std::string> slots_;
     bool closed_ = false;
 };
 

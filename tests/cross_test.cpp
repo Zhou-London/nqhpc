@@ -8,13 +8,13 @@
 
 #include <Feature/CrossPanel.h>
 #include <PipelineTable.h>
+#include <SymbolTable.h>
 #include <Writer/CsvWriter.h>
 #include <Writer/ParquetWriter.h>
 #include <Writer/WriterEngine.h>
 
 #include "parquet_support.hpp"
 #include "support.hpp"
-#include "test_secmaster.hpp"
 
 namespace fs = std::filesystem;
 using namespace nqtest;
@@ -60,38 +60,38 @@ static nq::CrossSpec DemeanSpec(std::string name, bool fill_gaps, std::vector<Ca
     return spec;
 }
 
-static nq::SecMaster MakeThreeInstruments() {
-    TestSecMasterBuilder b;
-    b.AddInstrument("AAA", kEpochDay, 1);
-    b.AddInstrument("BBB", kEpochDay, 2);
-    b.AddInstrument("CCC", kEpochDay, 3);
-    return b.Build();
+static void RegisterThreeSymbols(nq::SymbolTable& symbols) {
+    symbols.ToIndex("AAA");
+    symbols.ToIndex("BBB");
+    symbols.ToIndex("CCC");
+}
+
+static void RegisterSequentialSymbols(nq::SymbolTable& symbols, std::uint32_t count, const char* prefix) {
+    for (std::uint32_t i = 0; i < count; ++i) symbols.ToIndex(prefix + std::to_string(i));
 }
 
 template <class Table>
 static void Feed(Table& table) {
-    table.Apply(Add(Sec(0.1), 1, 1, NQ_BID, P(100.0), Q(1)));
-    table.Apply(Add(Sec(0.2), 1, 2, NQ_ASK, P(102.0), Q(1)));
-    table.Apply(Add(Sec(0.3), 2, 1, NQ_BID, P(50.0), Q(1)));
-    table.Apply(Add(Sec(0.4), 2, 2, NQ_ASK, P(52.0), Q(1)));
-    table.Apply(Add(Sec(0.5), 3, 1, NQ_BID, P(10.0), Q(1)));
-    table.Apply(Add(Sec(1.2), 1, 3, NQ_BID, P(101.0), Q(1)));
-    table.Apply(Add(Sec(2.5), 2, 3, NQ_BID, P(51.0), Q(1)));
-    table.Apply(Add(Sec(4.7), 3, 2, NQ_ASK, P(12.0), Q(1)));
+    table.Apply(Add(Sec(0.1), 0, 1, NQ_BID, P(100.0), Q(1)));
+    table.Apply(Add(Sec(0.2), 0, 2, NQ_ASK, P(102.0), Q(1)));
+    table.Apply(Add(Sec(0.3), 1, 1, NQ_BID, P(50.0), Q(1)));
+    table.Apply(Add(Sec(0.4), 1, 2, NQ_ASK, P(52.0), Q(1)));
+    table.Apply(Add(Sec(0.5), 2, 1, NQ_BID, P(10.0), Q(1)));
+    table.Apply(Add(Sec(1.2), 0, 3, NQ_BID, P(101.0), Q(1)));
+    table.Apply(Add(Sec(2.5), 1, 3, NQ_BID, P(51.0), Q(1)));
+    table.Apply(Add(Sec(4.7), 2, 2, NQ_ASK, P(12.0), Q(1)));
     table.Close();
 }
 
-constexpr std::uint32_t kLadderInstruments = 3000;
-constexpr std::int64_t kLadderBaseId = 10'000'000'000LL;
+constexpr std::uint32_t kLadderSymbols = 3000;
 static constexpr double LadderMid(std::uint32_t idx) { return 11.0 + idx; }
-constexpr double kLadderMeanMid = (LadderMid(0) + LadderMid(kLadderInstruments - 1)) / 2.0;
+constexpr double kLadderMeanMid = (LadderMid(0) + LadderMid(kLadderSymbols - 1)) / 2.0;
 
 template <class Table>
 static void ApplyLadder(Table& table) {
-    for (std::uint32_t i = 0; i < kLadderInstruments; ++i) {
-        const std::int64_t id = kLadderBaseId + i;
-        table.Apply(Add(i + 1, id, 1, NQ_BID, P(LadderMid(i) - 1.0), Q(1)));
-        table.Apply(Add(i + 1, id, 2, NQ_ASK, P(LadderMid(i) + 1.0), Q(1)));
+    for (std::uint32_t i = 0; i < kLadderSymbols; ++i) {
+        table.Apply(Add(i + 1, i, 1, NQ_BID, P(LadderMid(i) - 1.0), Q(1)));
+        table.Apply(Add(i + 1, i, 2, NQ_ASK, P(LadderMid(i) + 1.0), Q(1)));
     }
 }
 
@@ -173,8 +173,9 @@ static int TestStage() {
     catalog.AddCross(DemeanSpec("x", false, &calls));
     catalog.AddCross(DemeanSpec("xf", true, &fill_calls));
 
-    const nq::SecMaster sec_master = MakeThreeInstruments();
-    nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 16});
+    nq::SymbolTable symbols;
+    RegisterThreeSymbols(symbols);
+    nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 16});
     Feed(table);
 
     const nq::CrossStage& x = table.Crosses()[0];
@@ -220,18 +221,19 @@ static int TestGrowth() {
     catalog.LoadPlugin(NQ_MBO_TEST_FEATURES_PATH, "test");
     catalog.AddCross(DemeanSpec("x", true));
 
-    const nq::SecMaster sec_master = MakeSequentialSecMaster(kLadderInstruments, "LAD", kLadderBaseId);
-    nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 4});
+    nq::SymbolTable symbols;
+    RegisterSequentialSymbols(symbols, kLadderSymbols, "LAD");
+    nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 4});
     ApplyLadder(table);
     table.Close();
 
-    const std::uint32_t last = kLadderInstruments - 1;
+    const std::uint32_t last = kLadderSymbols - 1;
     const nq::CrossStage& x = table.Crosses()[0];
-    CHECK(x.Panel().RowCount() == kLadderInstruments && x.Panel().Stride() >= kLadderInstruments && x.Blocks().size() == 1);
+    CHECK(x.Panel().RowCount() == kLadderSymbols && x.Panel().Stride() >= kLadderSymbols && x.Blocks().size() == 1);
     const nq::FeatureBlock& b = x.Blocks()[0];
-    CHECK(b.ts == kSec && b.slots.size() == kLadderInstruments && b.slots[0] == nq::Slot{0} && b.slots[last] == nq::Slot{last});
+    CHECK(b.ts == kSec && b.slots.size() == kLadderSymbols && b.slots[0] == nq::Slot{0} && b.slots[last] == nq::Slot{last});
     CHECK(Near(At(b, 0, 0), LadderMid(0)) && Near(At(b, 0, last), LadderMid(last)));
-    CHECK(Near(At(b, 1, 0), LadderMid(0) - kLadderMeanMid, 1e-6) && Near(At(b, 2, 17), kLadderInstruments));
+    CHECK(Near(At(b, 1, 0), LadderMid(0) - kLadderMeanMid, 1e-6) && Near(At(b, 2, 17), kLadderSymbols));
     return 0;
 }
 
@@ -250,8 +252,9 @@ static int TestPluginCross() {
     const nq::CrossTemplate& t = catalog.Crosses()[0];
     CHECK(t.plugin == 0 && t.names.size() == 4 && t.names[0] == "c.mid" && t.names[1] == "x.mean" && t.names[3] == "x.rank");
 
-    const nq::SecMaster sec_master = MakeThreeInstruments();
-    nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 16});
+    nq::SymbolTable symbols;
+    RegisterThreeSymbols(symbols);
+    nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 16});
     Feed(table);
 
     const auto& b = table.Crosses()[0].Blocks();
@@ -263,11 +266,11 @@ static int TestPluginCross() {
     CHECK(b[1].ts == 2 * kSec && Near(At(b[1], 1, 0), 76.25) && Near(At(b[1], 2, 0), 1.0) && At(b[1], 3, 0) == 1.0);
     CHECK(b[3].ts == 5 * kSec && Near(At(b[3], 0, 0), 11.0) && Near(At(b[3], 1, 0), 164.0 / 3.0) && At(b[3], 3, 0) == 0.0);
 
-    const nq::RowBuffer& a = table.Find(1)->Engine().GetSampler(0).Rows();
+    const nq::RowBuffer& a = table.Find(0)->Engine().GetSampler(0).Rows();
     CHECK(a.RowCount() == 2 && a.Ts(0) == kSec && a.Ts(1) == 2 * kSec);
     CHECK(Near(a.At(0, 0), 101.0) && Near(a.At(0, 1), 76.0) && Near(a.At(0, 2), 25.0));
     CHECK(Near(a.At(1, 0), 101.5) && Near(a.At(1, 1), 76.25) && Near(a.At(1, 2), 25.25));
-    const nq::RowBuffer& c = table.Find(3)->Engine().GetSampler(0).Rows();
+    const nq::RowBuffer& c = table.Find(2)->Engine().GetSampler(0).Rows();
     CHECK(c.RowCount() == 2 && c.Ts(0) == kSec && std::isnan(c.At(0, 0)) && Near(c.At(0, 1), 76.0));
     CHECK(c.Ts(1) == 5 * kSec && Near(c.At(1, 0), 11.0) && Near(c.At(1, 1), 164.0 / 3.0));
 
@@ -275,18 +278,19 @@ static int TestPluginCross() {
     wide.LoadPlugin(NQ_CROSS_TEST_FEATURES_PATH, "c");
     wide.AddSampler(nq::SamplerSpec::Time("1s", kSec).Columns({"c.market_mid"}));
     wide.AddCross("x", "c", kSec, true);
-    const nq::SecMaster ladder_sec = MakeSequentialSecMaster(kLadderInstruments, "LAD", kLadderBaseId);
-    nq::PipelineTable<nq_mbo> big(wide, ladder_sec, {.expected_orders = 4});
+    nq::SymbolTable ladder_symbols;
+    RegisterSequentialSymbols(ladder_symbols, kLadderSymbols, "LAD");
+    nq::PipelineTable<nq_mbo> big(wide, ladder_symbols, {.expected_orders = 4});
     ApplyLadder(big);
-    CHECK(std::isnan(big.Find(kLadderBaseId)->Engine().ReadAll()[1]));
+    CHECK(std::isnan(big.Find(0)->Engine().ReadAll()[1]));
     big.Close();
-    CHECK(big.Crosses()[0].Panel().Stride() >= kLadderInstruments && big.Crosses()[0].Blocks().size() == 1);
-    for (const std::uint32_t offset : {0u, 1023u, 1024u, kLadderInstruments - 1}) {
-        const nq::RowBuffer& rows = big.Find(kLadderBaseId + offset)->Engine().GetSampler(0).Rows();
+    CHECK(big.Crosses()[0].Panel().Stride() >= kLadderSymbols && big.Crosses()[0].Blocks().size() == 1);
+    for (const std::uint32_t offset : {0u, 1023u, 1024u, kLadderSymbols - 1}) {
+        const nq::RowBuffer& rows = big.Find(offset)->Engine().GetSampler(0).Rows();
         CHECK(rows.RowCount() == 1 && Near(rows.At(0, 0), kLadderMeanMid, 1e-6));
     }
     const nq::FeatureBlock& all = big.Crosses()[0].Blocks()[0];
-    CHECK(all.slots.size() == kLadderInstruments && At(all, 3, 0) == 0.0 && At(all, 3, kLadderInstruments - 1) == 1.0);
+    CHECK(all.slots.size() == kLadderSymbols && At(all, 3, 0) == 0.0 && At(all, 3, kLadderSymbols - 1) == 1.0);
     return 0;
 }
 
@@ -296,12 +300,13 @@ static int TestOutput(const fs::path& tmp) {
     catalog.AddSampler(nq::SamplerSpec::Time("1s", kSec));
     catalog.AddCross(DemeanSpec("x", false));
 
-    const nq::SecMaster sec_master = MakeThreeInstruments();
+    nq::SymbolTable symbols;
+    RegisterThreeSymbols(symbols);
     const fs::path dir = tmp / "parquet";
     std::uint64_t written = 0;
     {
         nq::WriterEngine writer(std::make_unique<nq::ParquetWriter>(catalog, dir, nq::ParquetOptions{4}), 64);
-        nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 16}, &writer);
+        nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 16}, &writer);
         Feed(table);
         CHECK(table.Crosses()[0].Blocks().empty());
         CHECK(writer.Finish().empty());
@@ -312,19 +317,19 @@ static int TestOutput(const fs::path& tmp) {
     const auto bars = ReadParquet(dir / "1s.parquet").table;
     const auto x = ReadParquet(dir / "x.parquet").table;
     CHECK(written == static_cast<std::uint64_t>(bars->num_rows() + x->num_rows()));
-    CHECK(x->num_rows() == 6 && x->num_columns() == 7);
-    CHECK(x->schema()->field(0)->name() == "instrument_id" && x->schema()->field(0)->type()->ToString() == "int64");
-    CHECK(x->schema()->field(2)->name() == "ts" && x->schema()->field(2)->type()->ToString() == "int64");
-    CHECK(x->schema()->field(3)->name() == "date" && x->schema()->field(3)->type()->ToString() == "date32[day]");
-    CHECK(x->schema()->field(4)->name() == "test.mid" && x->schema()->field(6)->name() == "x.n");
+    CHECK(x->num_rows() == 6 && x->num_columns() == 6);
+    CHECK(x->schema()->field(0)->name() == "symbol");
+    CHECK(x->schema()->field(1)->name() == "ts" && x->schema()->field(1)->type()->ToString() == "int64");
+    CHECK(x->schema()->field(2)->name() == "date" && x->schema()->field(2)->type()->ToString() == "date32[day]");
+    CHECK(x->schema()->field(3)->name() == "test.mid" && x->schema()->field(5)->name() == "x.n");
     CHECK(Near(ValueAt<arrow::DoubleScalar>(*x, "test.mid", 0), 101.0) && Near(ValueAt<arrow::DoubleScalar>(*x, "x.demean", 1), -25.0));
     CHECK(std::isnan(ValueAt<arrow::DoubleScalar>(*x, "x.demean", 2)) && Near(ValueAt<arrow::DoubleScalar>(*x, "x.demean", 3), 25.25));
     CHECK(Near(ValueAt<arrow::DoubleScalar>(*x, "x.n", 5), 3.0));
-    CHECK(ValueAt<arrow::Int64Scalar>(*x, "instrument_id", 5) == 3 && StringAt(*x, "symbol", 5) == "CCC");
+    CHECK(StringAt(*x, "symbol", 5) == "CCC");
     CHECK(ValueAt<arrow::Int64Scalar>(*x, "ts", 5) == 5 * kSec && ValueAt<arrow::Date32Scalar>(*x, "date", 5) == 0);
 
     nq::ParquetWriter direct(catalog, tmp / "direct");
-    direct.Register(nq::Slot{0}, nq::Instrument{1, "AAA", 10, 1});
+    direct.Register(nq::Slot{0}, "AAA");
     CHECK(Throws<std::invalid_argument>([&] { direct.Write(nq::FeatureBlock{1, kSec, {nq::Slot{0}}, {1.0, 2.0}}); }));
     CHECK(Throws<std::invalid_argument>([&] { direct.Write(nq::FeatureBlock{1, kSec, {nq::Slot{9}}, {1.0, 2.0, 3.0}}); }));
     CHECK(Throws<std::out_of_range>([&] { direct.Write(nq::FeatureBlock{7, kSec, {nq::Slot{0}}, {1.0, 2.0, 3.0}}); }));
@@ -335,7 +340,7 @@ static int TestOutput(const fs::path& tmp) {
     const auto days = ReadParquet(direct.Path(1)).table;
     CHECK(ValueAt<arrow::Date32Scalar>(*days, "date", 0) == 0 && ValueAt<arrow::Date32Scalar>(*days, "date", 1) == 1);
 
-    nq::PipelineTable<nq_mbo> table(catalog, sec_master, {.expected_orders = 16});
+    nq::PipelineTable<nq_mbo> table(catalog, symbols, {.expected_orders = 16});
     Feed(table);
     const auto files = nq::WriteCsv(table, tmp / "csv");
     CHECK(files.size() == 2 && files[1].filename() == "x.csv");
@@ -344,8 +349,8 @@ static int TestOutput(const fs::path& tmp) {
     char line[256];
     std::vector<std::string> lines;
     while (std::fgets(line, sizeof line, csv.get())) lines.emplace_back(line);
-    CHECK(lines.size() == 7 && lines[0] == "instrument_id,symbol,ts,test.mid,x.demean,x.n\n");
-    CHECK(lines[1] == "1,AAA,1000000000,101,25,2\n" && lines[4] == "1,AAA,2000000000,101.5,25.25,2\n");
+    CHECK(lines.size() == 7 && lines[0] == "symbol,ts,test.mid,x.demean,x.n\n");
+    CHECK(lines[1] == "AAA,1000000000,101,25,2\n" && lines[4] == "AAA,2000000000,101.5,25.25,2\n");
     return 0;
 }
 

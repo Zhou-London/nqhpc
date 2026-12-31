@@ -11,7 +11,6 @@
 #include <variant>
 
 #include <nlib/single_queue.h>
-#include <nq/instrument.hpp>
 
 #include <Slot.h>
 #include <Writer/ParquetWriter.h>
@@ -26,7 +25,7 @@ public:
     WriterEngine(const WriterEngine&) = delete;
     WriterEngine& operator=(const WriterEngine&) = delete;
 
-    void Register(Slot slot, const Instrument& instrument) override;
+    void Register(Slot slot, std::string symbol) override;
     void Push(FeatureBlock block) override;
     FeatureBlock Acquire(std::uint32_t table) override;
     const std::string& Finish();
@@ -38,7 +37,7 @@ public:
 private:
     struct SlotRegistration {
         Slot slot;
-        Instrument instrument;
+        std::string symbol;
     };
 
     using Message = std::variant<FeatureBlock, SlotRegistration>;

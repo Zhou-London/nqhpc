@@ -12,6 +12,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <arrow/api.h>
 #include <arrow/io/file.h>
@@ -34,13 +35,13 @@ public:
     static constexpr std::int64_t kBeforeAnyBar = std::numeric_limits<std::int64_t>::min();
     static constexpr std::int64_t kAfterEveryBar = std::numeric_limits<std::int64_t>::max();
 
-    explicit LakeOhlcv(const nq::Params& p, nq::InstrumentLookup lookup)
+    explicit LakeOhlcv(const nq::Params& p, nq::SymbolIndex symbols)
         : path_(LakePath()),
-          lookup_(lookup),
+          symbols_(symbols),
           max_jump_(p.GetDouble("max_jump", 50.0)),
           reanchor_bars_(p.GetInt("reanchor_bars", 3)),
           warmup_until_(WarmupUntil(p.Get("warmup_until"))) {
-        if (!lookup_) Fail("instrument lookup is required");
+        if (!symbols_) Fail("symbol index is required");
         if (!(max_jump_ > 1.0)) Fail("max_jump must be above 1");
         if (reanchor_bars_ < 1) Fail("reanchor_bars must be at least 1");
         file_ = Unwrap(arrow::io::MemoryMappedFile::Open(path_, arrow::io::FileMode::READ));
@@ -49,11 +50,9 @@ public:
     }
 
     ~LakeOhlcv() {
-        if (skipped_ != 0 || unmapped_ != 0 || jumps_ != 0) {
-            std::fprintf(stderr,
-                         "%s: skipped %lld invalid bars, %lld unmapped bars, %lld bars more than %gx from the last close\n",
-                         kName, static_cast<long long>(skipped_), static_cast<long long>(unmapped_),
-                         static_cast<long long>(jumps_), max_jump_);
+        if (skipped_ != 0 || jumps_ != 0) {
+            std::fprintf(stderr, "%s: skipped %lld invalid bars, %lld bars more than %gx from the last close\n",
+                         kName, static_cast<long long>(skipped_), static_cast<long long>(jumps_), max_jump_);
         }
     }
 
@@ -70,50 +69,41 @@ private:
         }
     };
 
-    static std::int64_t UtcDay(std::int64_t ts) noexcept {
-        using namespace std::chrono;
-        return floor<days>(sys_time<nanoseconds>(nanoseconds{ts})).time_since_epoch().count();
-    }
-
-    std::int64_t ResolveInstrument(std::string_view symbol, std::int64_t ts) {
-        const std::int64_t day = UtcDay(ts);
-        if (day != cached_day_) {
-            day_cache_.clear();
-            cached_day_ = day;
-        }
-        if (const auto it = day_cache_.find(symbol); it != day_cache_.end()) return it->second;
+    std::uint32_t ResolveSymbol(std::string_view symbol) {
+        if (const auto it = symbol_cache_.find(symbol); it != symbol_cache_.end()) return it->second;
         std::string key(symbol);
-        const std::int64_t id = lookup_.Find(key.c_str(), ts);
-        day_cache_.emplace(std::move(key), id);
-        return id;
+        const std::uint32_t index = symbols_.ToIndex(key.c_str());
+        if (index != NQ_INVALID_INDEX) symbol_cache_.emplace(std::move(key), index);
+        return index;
     }
 
     nq::Next NextBefore(std::int64_t end_ts, nq::Ohlcv& out) {
         while (SeekRow() && columns_.ts[row_] < end_ts) {
             const std::int64_t i = row_++;
-            const std::int64_t ts = columns_.ts[i];
-            const std::int64_t id = ResolveInstrument(columns_.symbol->GetView(i), ts);
-            if (id == 0) {
-                ++unmapped_;
-                continue;
-            }
             const LakeBar bar = columns_.Bar(i);
             if (!bar.Valid()) {
                 ++skipped_;
                 continue;
             }
-            const auto [it, first_bar] = jump_filters_.try_emplace(id, JumpFilter{static_cast<double>(bar.close)});
-            if (!first_bar && !PassesJumpFilter(it->second, bar)) {
+            const std::uint32_t index = ResolveSymbol(columns_.symbol->GetView(i));
+            if (index == NQ_INVALID_INDEX) {
+                ++skipped_;
+                continue;
+            }
+            if (index >= jump_filters_.size()) jump_filters_.resize(static_cast<std::size_t>(index) + 1);
+            if (!jump_filters_[index]) {
+                jump_filters_[index] = JumpFilter{static_cast<double>(bar.close)};
+            } else if (!PassesJumpFilter(*jump_filters_[index], bar)) {
                 ++jumps_;
                 continue;
             }
-            out.ts = ts;
+            out.ts = columns_.ts[i];
             out.open = bar.open * kPriceFactor;
             out.high = bar.high * kPriceFactor;
             out.low = bar.low * kPriceFactor;
             out.close = bar.close * kPriceFactor;
             out.volume = static_cast<double>(bar.volume);
-            out.instrument = id;
+            out.symbol_index = index;
             return nq::Next::Event;
         }
         return nq::Next::End;
@@ -256,7 +246,7 @@ private:
     }
 
     std::string path_;
-    nq::InstrumentLookup lookup_;
+    nq::SymbolIndex symbols_;
     std::shared_ptr<arrow::io::MemoryMappedFile> file_;
     std::shared_ptr<arrow::ipc::RecordBatchFileReader> reader_;
     std::shared_ptr<arrow::RecordBatch> batch_;
@@ -267,11 +257,9 @@ private:
     double max_jump_;
     std::int64_t reanchor_bars_;
     std::int64_t warmup_until_;
-    std::int64_t cached_day_ = std::numeric_limits<std::int64_t>::min();
-    std::unordered_map<std::string, std::int64_t, StringHash, std::equal_to<>> day_cache_;
-    std::unordered_map<std::int64_t, JumpFilter> jump_filters_;
+    std::unordered_map<std::string, std::uint32_t, StringHash, std::equal_to<>> symbol_cache_;
+    std::vector<std::optional<JumpFilter>> jump_filters_;
     std::int64_t skipped_ = 0;
-    std::int64_t unmapped_ = 0;
     std::int64_t jumps_ = 0;
 };
 

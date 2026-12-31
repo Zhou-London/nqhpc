@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <nlib/common.h>
 #include <nq/feature_host.hpp>
-#include <nq/instrument.hpp>
 
 #include <Feature/FeatureCatalog.h>
 #include <Feature/Sampler.h>
@@ -18,7 +18,7 @@ namespace nq {
 
 class FeatureEngine {
 public:
-    FeatureEngine(const FeatureCatalog& catalog, Slot slot, Instrument spec, RowSink* sink = nullptr,
+    FeatureEngine(const FeatureCatalog& catalog, Slot slot, std::string symbol, RowSink* sink = nullptr,
                   const nq_book_view* book = nullptr);
 
     FeatureEngine(const FeatureEngine&) = delete;
@@ -38,7 +38,7 @@ public:
     }
     void WatchCross(const std::uint64_t& epoch) noexcept { cross_epoch_ = &epoch; }
 
-    const nq::Instrument& GetInstrument() const noexcept { return spec_; }
+    const std::string& Symbol() const noexcept { return symbol_; }
     std::size_t SamplerCount() const noexcept { return samplers_.size(); }
     Sampler& GetSampler(std::size_t i) noexcept { return samplers_[i]; }
     const Sampler& GetSampler(std::size_t i) const noexcept { return samplers_[i]; }
@@ -51,7 +51,7 @@ private:
     void NotifySamplers(std::int64_t ts, bool is_trade);
 
     const nq_book_view* book_;
-    Instrument spec_;
+    std::string symbol_;
     std::vector<host::PluginInstance> instances_;
     std::vector<double> values_;
     const std::uint64_t* cross_epoch_ = &kNoCross;

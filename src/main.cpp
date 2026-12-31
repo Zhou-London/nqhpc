@@ -9,14 +9,12 @@
 #include <vector>
 
 #include <CLI/CLI.hpp>
-#include <nq/db.h>
 #include <nq/params.hpp>
 
 #include <Config.h>
 #include <Defaults.h>
 #include <Feature/FeatureCatalog.h>
 #include <Report.h>
-#include <SecMaster.h>
 #include <Session.h>
 #include <Slot.h>
 #include <Writer/CsvWriter.h>
@@ -64,13 +62,6 @@ struct PluginOptions {
     bool fill_gaps = false;
 };
 
-struct SecMasterOptions {
-    std::string nqdb;
-    std::string venue;
-    std::string from;
-    std::string until;
-};
-
 struct AdapterOptions {
     std::string adapter;
     std::vector<std::string> params;
@@ -91,13 +82,6 @@ void AddPluginOptions(CLI::App* cmd, PluginOptions& opt) {
     cmd->add_flag("--fill-gaps", opt.fill_gaps, "Time samplers and crosses emit rows for every empty bar");
 }
 
-void AddSecMasterOptions(CLI::App* cmd, SecMasterOptions& opt) {
-    cmd->add_option("--nqdb", opt.nqdb, "Security master SQLite database (defaults to $NQDB_PATH or ~/.nqdb/secmaster.db)");
-    cmd->add_option("--venue", opt.venue, "Exchange venue code in nqdb, e.g. XNAS")->required();
-    cmd->add_option("--from", opt.from, "Inclusive UTC start date YYYY-MM-DD for security master lookup");
-    cmd->add_option("--until", opt.until, "Exclusive UTC end date YYYY-MM-DD for security master lookup");
-}
-
 void AddAdapterOptions(CLI::App* cmd, AdapterOptions& opt) {
     cmd->add_option("--adapter", opt.adapter, "Adapter .so that produces the MBO or OHLCV feed")->required()->check(CLI::ExistingFile);
     cmd->add_option("--adapter-param", opt.params, "KEY=VALUE for the adapter, after its .params file; repeatable");
@@ -105,7 +89,7 @@ void AddAdapterOptions(CLI::App* cmd, AdapterOptions& opt) {
 }
 
 void AddOutputOptions(CLI::App* cmd, OutputOptions& opt) {
-    cmd->add_option("--out-dir", opt.dir, "Directory that receives one file per sampler plus instruments.parquet")->capture_default_str();
+    cmd->add_option("--out-dir", opt.dir, "Directory that receives one file per sampler or cross")->capture_default_str();
     cmd->add_option("--out-format", opt.format, "Output format")->check(CLI::IsMember({"parquet", "csv"}));
     cmd->add_option("--row-group", opt.row_group_rows, "Rows per Parquet row group")->check(CLI::PositiveNumber);
 }
@@ -145,7 +129,7 @@ int Check(const PluginOptions& popt, const std::string& format) {
     if (int rc = LoadCatalog(popt, catalog)) return rc;
 
     if (int rc = Attempt(kPluginInit, [&] {
-            nq::FeatureEngine probe(catalog, nq::Slot{0}, nq::Instrument{1, "probe", 10, 1});
+            nq::FeatureEngine probe(catalog, nq::Slot{0}, "probe");
             for (const auto& c : catalog.Crosses()) c.spec.make();
         })) return rc;
 
@@ -155,14 +139,13 @@ int Check(const PluginOptions& popt, const std::string& format) {
 }
 
 template <class Record>
-int RunSession(const nq::FeatureCatalog& catalog, const nq::SecMaster& sec_master,
-               const nq::host::AdapterPlugin& adapter, const nq_params& params,
+int RunSession(const nq::FeatureCatalog& catalog, const nq::host::AdapterPlugin& adapter, const nq_params& params,
                std::unique_ptr<nq::ParquetWriter> writer, std::size_t queue_capacity,
                const std::optional<std::filesystem::path>& csv_dir) {
     std::optional<nq::Session<Record>> session;
     nq::RunResult result;
     if (int rc = Attempt(kAdapterFailed, [&] {
-            session.emplace(catalog, sec_master, adapter, params, std::move(writer), queue_capacity);
+            session.emplace(catalog, adapter, params, std::move(writer), queue_capacity);
             result = session->Run(g_stop);
         })) return rc;
     nq::PrintFeedReport(stderr, session->Pipelines(), result);
@@ -190,13 +173,10 @@ int RunSession(const nq::FeatureCatalog& catalog, const nq::SecMaster& sec_maste
     return kOk;
 }
 
-int RunFeed(const nq::FeatureCatalog& catalog, const SecMasterOptions& sopt, const AdapterOptions& aopt,
-            const OutputOptions* output) {
+int RunFeed(const nq::FeatureCatalog& catalog, const AdapterOptions& aopt, const OutputOptions* output) {
     nq::ParamsBuilder pb;
-    std::optional<nq::db::day_range> days;
     if (int rc = Attempt(kParamsInvalid, [&] {
             pb = nq::ScaledParams(nq::AdapterParams(aopt.adapter, aopt.params));
-            days = nq::ParseDayRange(sopt.from, sopt.until);
         })) return rc;
 
     std::optional<nq::host::AdapterPlugin> adapter;
@@ -204,13 +184,6 @@ int RunFeed(const nq::FeatureCatalog& catalog, const SecMasterOptions& sopt, con
 
     const nq::Feed feed = nq::FeedOf(*adapter);
     if (int rc = Attempt(kFeedMismatch, [&] { catalog.RequireFeed(feed); })) return rc;
-
-    std::optional<nq::SecMaster> sec_master;
-    if (int rc = Attempt(kParamsInvalid, [&] {
-            const std::filesystem::path db_path =
-                sopt.nqdb.empty() ? nq::db::default_path() : std::filesystem::path(sopt.nqdb);
-            sec_master.emplace(nq::SecMaster::Open(db_path, sopt.venue, days));
-        })) return rc;
 
     std::unique_ptr<nq::ParquetWriter> writer;
     std::optional<std::filesystem::path> csv_dir;
@@ -228,22 +201,19 @@ int RunFeed(const nq::FeatureCatalog& catalog, const SecMasterOptions& sopt, con
     std::signal(SIGTERM, OnSignal);
 
     if (feed == nq::Feed::OHLCV) {
-        return RunSession<nq_ohlcv>(catalog, *sec_master, *adapter, *pb.Build(), std::move(writer),
-                                    aopt.queue_capacity, csv_dir);
+        return RunSession<nq_ohlcv>(catalog, *adapter, *pb.Build(), std::move(writer), aopt.queue_capacity, csv_dir);
     }
-    return RunSession<nq_mbo>(catalog, *sec_master, *adapter, *pb.Build(), std::move(writer),
-                              aopt.queue_capacity, csv_dir);
+    return RunSession<nq_mbo>(catalog, *adapter, *pb.Build(), std::move(writer), aopt.queue_capacity, csv_dir);
 }
 
-int Run(const PluginOptions& popt, const SecMasterOptions& sopt, const AdapterOptions& aopt,
-        const OutputOptions& oopt) {
+int Run(const PluginOptions& popt, const AdapterOptions& aopt, const OutputOptions& oopt) {
     nq::FeatureCatalog catalog;
     if (int rc = LoadCatalog(popt, catalog)) return rc;
-    return RunFeed(catalog, sopt, aopt, &oopt);
+    return RunFeed(catalog, aopt, &oopt);
 }
 
-int CheckFeed(const SecMasterOptions& sopt, const AdapterOptions& aopt) {
-    return RunFeed(nq::FeatureCatalog{}, sopt, aopt, nullptr);
+int CheckFeed(const AdapterOptions& aopt) {
+    return RunFeed(nq::FeatureCatalog{}, aopt, nullptr);
 }
 
 int PrintHelp(CLI::App& app, const std::string& topic) {
@@ -273,19 +243,15 @@ int main(int argc, char** argv) {
     check->add_option("--format", check_format, "Output format")->check(CLI::IsMember({"text", "json"}));
 
     PluginOptions run_plugins;
-    SecMasterOptions run_secmaster;
     AdapterOptions run_adapter;
     OutputOptions run_output;
     CLI::App* run = app.add_subcommand("run", "Consume an adapter's feed through the plugins and write the sampled rows");
-    AddSecMasterOptions(run, run_secmaster);
     AddAdapterOptions(run, run_adapter);
     AddPluginOptions(run, run_plugins);
     AddOutputOptions(run, run_output);
 
-    SecMasterOptions feed_secmaster;
     AdapterOptions feed_adapter;
     CLI::App* feed = app.add_subcommand("check-feed", "Consume an adapter's feed without plugins and report feed quality");
-    AddSecMasterOptions(feed, feed_secmaster);
     AddAdapterOptions(feed, feed_adapter);
 
     std::string help_topic;
@@ -296,6 +262,6 @@ int main(int argc, char** argv) {
 
     if (help->parsed()) return PrintHelp(app, help_topic);
     if (check->parsed()) return Check(check_plugins, check_format);
-    if (run->parsed()) return Run(run_plugins, run_secmaster, run_adapter, run_output);
-    return CheckFeed(feed_secmaster, feed_adapter);
+    if (run->parsed()) return Run(run_plugins, run_adapter, run_output);
+    return CheckFeed(feed_adapter);
 }
